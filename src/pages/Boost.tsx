@@ -1,0 +1,188 @@
+import { useEffect, useState } from "react";
+import { Trash2 } from "lucide-react";
+import type { BoostLook, HudConfig } from "../api";
+import { Toggle } from "../components/ui";
+import { hexRgb, rgbHex } from "../lib";
+import { useApp } from "../store";
+
+const DEFAULT: HudConfig = {
+  preset_name: "Cyber Mint",
+  boost: {
+    start_rgb: [40, 230, 170],
+    end_rgb: [150, 255, 220],
+    ring_rgb: [30, 120, 100],
+    disc_rgb: [6, 14, 12],
+    disc_opacity: 0.85,
+    stripes: true,
+    shadow: true,
+    snow: false,
+  },
+};
+
+const COLORS: { key: keyof Pick<BoostLook, "start_rgb" | "end_rgb" | "ring_rgb" | "disc_rgb">; label: string; detail: string }[] = [
+  { key: "start_rgb", label: "Fill start", detail: "Color at low boost" },
+  { key: "end_rgb", label: "Fill end", detail: "Color at full boost" },
+  { key: "ring_rgb", label: "Ring", detail: "The outline around the meter" },
+  { key: "disc_rgb", label: "Background", detail: "The disc behind the number" },
+];
+
+export function BoostPage() {
+  const { setup, updateSetup, editor, toast, setGlow } = useApp();
+  const current = setup.hud;
+  const [cfg, setCfg] = useState<HudConfig>(current ?? editor?.hudPresets[0] ?? DEFAULT);
+  const [amount, setAmount] = useState(72);
+  const b = cfg.boost;
+  const changed = JSON.stringify(cfg) !== JSON.stringify(current);
+
+  useEffect(() => {
+    setGlow(rgbHex(b.end_rgb));
+  }, [b.end_rgb, setGlow]);
+  useEffect(() => () => setGlow(null), [setGlow]);
+
+  const set = (patch: Partial<BoostLook>) => setCfg((c) => ({ preset_name: "Custom", boost: { ...c.boost, ...patch } }));
+
+  return (
+    <div className="page">
+      <section className="page-body">
+        <div className="page-head">
+          <div className="grow">
+            <h1 className="display">Boost meter</h1>
+            <p className="lede">Recolor the boost meter in the corner of your screen. Start from a preset or set every color yourself.</p>
+          </div>
+        </div>
+        <div className="scroll">
+          <div className="section">
+            <h2 className="section-title">Presets</h2>
+            <div className="chips">
+              {(editor?.hudPresets.length ? editor.hudPresets : [DEFAULT]).map((p) => (
+                <button key={p.preset_name} className="chip" aria-pressed={cfg.preset_name === p.preset_name} onClick={() => setCfg(p)}>
+                  <span className="chip-dot" style={{ background: `linear-gradient(135deg, ${rgbHex(p.boost.start_rgb)}, ${rgbHex(p.boost.end_rgb)})` }} aria-hidden />
+                  {p.preset_name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="boost-form">
+            <div className="section">
+              <h2 className="section-title">Colors</h2>
+              {COLORS.map((c) => (
+                <label className="color-row" key={c.key}>
+                  <span className="toggle-text">
+                    <b>{c.label}</b>
+                    <span className="small">{c.detail}</span>
+                  </span>
+                  <span className="row" style={{ gap: 8 }}>
+                    <span className="small num">{rgbHex(b[c.key]).toUpperCase()}</span>
+                    <input type="color" className="color-input" value={rgbHex(b[c.key])} onChange={(e) => set({ [c.key]: hexRgb(e.target.value) })} />
+                  </span>
+                </label>
+              ))}
+              <label className="stack" style={{ gap: 6 }}>
+                <span className="row">
+                  <b className="grow" style={{ fontSize: 13, fontWeight: 600 }}>Background opacity</b>
+                  <span className="small num">{Math.round(b.disc_opacity * 100)}%</span>
+                </span>
+                <input type="range" className="slider" min={0} max={100} value={Math.round(b.disc_opacity * 100)} onChange={(e) => set({ disc_opacity: Number(e.target.value) / 100 })} />
+              </label>
+            </div>
+            <div className="section">
+              <h2 className="section-title">Details</h2>
+              <Toggle checked={b.stripes} onChange={(v) => set({ stripes: v })} title="Stripes" detail="Diagonal lines across the fill" />
+              <Toggle checked={b.shadow} onChange={(v) => set({ shadow: v })} title="Shadow" detail="A soft shadow so the meter stands out on bright maps" />
+              <Toggle checked={b.snow} onChange={(v) => set({ snow: v })} title="Snow" detail="Small flakes over the meter" />
+            </div>
+          </div>
+        </div>
+      </section>
+      <aside className="inspector" aria-label="Boost meter preview">
+        <div className="stage" style={{ ["--rc" as string]: rgbHex(b.end_rgb), aspectRatio: "1" }}>
+          <BoostMeter look={b} amount={amount} />
+        </div>
+        <label className="stack" style={{ gap: 6 }}>
+          <span className="row">
+            <b className="grow" style={{ fontSize: 13, fontWeight: 600 }}>Preview boost amount</b>
+            <span className="small num">{amount}</span>
+          </span>
+          <input type="range" className="slider" min={0} max={100} value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
+        </label>
+        <div className="section" style={{ gap: 6 }}>
+          <h2 className="item-name">{cfg.preset_name}</h2>
+          <span className="small">{current ? (changed ? "Changed, not saved to your setup" : "In your setup") : "Not in your setup yet"}</span>
+        </div>
+        <div className="row">
+          <button
+            className="btn primary grow"
+            disabled={!changed}
+            onClick={() => {
+              updateSetup((s) => ({ ...s, hud: cfg }));
+              toast("ok", current ? "Boost meter updated" : "Boost meter added", "You will see it after Play offline.");
+            }}
+          >
+            {current ? "Update boost meter" : "Add to setup"}
+          </button>
+          {current && (
+            <button className="btn icon danger" aria-label="Remove boost meter" title="Remove boost meter" onClick={() => updateSetup((s) => ({ ...s, hud: null }))}>
+              <Trash2 size={15} />
+            </button>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+/** A close match of the in-game boost meter, drawn live from the settings. */
+export function BoostMeter({ look, amount }: { look: BoostLook; amount: number }) {
+  const r = 78;
+  const sweep = 270;
+  const start = 135;
+  const c = 2 * Math.PI * r;
+  const arc = (c * sweep) / 360;
+  const filled = (arc * amount) / 100;
+  const id = "bm";
+  return (
+    <svg viewBox="0 0 220 220" className="boost-stage" role="img" aria-label={`Boost meter at ${amount}`} style={{ position: "relative", zIndex: 1 }}>
+      <defs>
+        <linearGradient id={`${id}-fill`} x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor={rgbHex(look.start_rgb)} />
+          <stop offset="1" stopColor={rgbHex(look.end_rgb)} />
+        </linearGradient>
+        <pattern id={`${id}-stripes`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="3" height="8" fill="rgba(0,0,0,0.22)" />
+        </pattern>
+        <filter id={`${id}-shadow`} x="-30%" y="-30%" width="160%" height="160%">
+          <feDropShadow dx="0" dy="3" stdDeviation="5" floodColor="#000" floodOpacity="0.75" />
+        </filter>
+      </defs>
+      <g filter={look.shadow ? `url(#${id}-shadow)` : undefined}>
+        <circle cx="110" cy="110" r="66" fill={rgbHex(look.disc_rgb)} fillOpacity={look.disc_opacity} />
+        <circle cx="110" cy="110" r={r} fill="none" stroke={rgbHex(look.ring_rgb)} strokeOpacity="0.35" strokeWidth="18" strokeDasharray={`${arc} ${c}`} transform={`rotate(${start} 110 110)`} />
+        <circle
+          cx="110"
+          cy="110"
+          r={r}
+          fill="none"
+          stroke={`url(#${id}-fill)`}
+          strokeWidth="14"
+          strokeDasharray={`${filled} ${c}`}
+          transform={`rotate(${start} 110 110)`}
+          style={{ transition: "stroke-dasharray 220ms var(--ease)" }}
+        />
+        {look.stripes && (
+          <circle cx="110" cy="110" r={r} fill="none" stroke={`url(#${id}-stripes)`} strokeWidth="14" strokeDasharray={`${filled} ${c}`} transform={`rotate(${start} 110 110)`} />
+        )}
+        <circle cx="110" cy="110" r={r + 10} fill="none" stroke={rgbHex(look.ring_rgb)} strokeWidth="1.5" strokeDasharray={`${(2 * Math.PI * (r + 10) * sweep) / 360} 999`} transform={`rotate(${start} 110 110)`} />
+        <text x="110" y="122" textAnchor="middle" fontSize="42" fontWeight="800" fill="#fff" style={{ fontStretch: "125%", fontVariantNumeric: "tabular-nums" }}>
+          {amount}
+        </text>
+        <text x="110" y="146" textAnchor="middle" fontSize="11" fontWeight="650" fill="#fff" fillOpacity="0.7" style={{ fontStretch: "125%" }}>
+          Boost
+        </text>
+      </g>
+      {look.snow &&
+        [
+          [52, 60], [160, 48], [180, 120], [66, 150], [130, 176], [96, 40], [40, 108], [172, 170],
+        ].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i % 3 ? 1.8 : 2.6} fill="#fff" fillOpacity="0.85" />)}
+    </svg>
+  );
+}

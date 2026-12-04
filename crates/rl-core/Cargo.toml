@@ -1,0 +1,27 @@
+[package]
+name = "rl_swapper"
+version = "5.2.0"
+edition = "2021"
+license = "MIT"
+description = "Rocket League UPK engine vendored from RL Swapper (c1yq/RL-Swapper, MIT) at d6a58c45. GUI and self-updater removed."
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico", "bmp", "webp"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+aes = "0.8"
+cipher = "0.4"
+ctr = "0.9"
+flate2 = "1.0"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+base64 = "0.22"
+rayon = "1.10"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "native-tls"] }
+walkdir = "2.5"
+ww2ogg = "0.1"
+symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "wav", "pcm", "mp3", "flac"] }
+winapi = { version = "0.3", features = ["winuser", "wingdi", "dwmapi", "windef", "minwindef", "winnt", "winreg", "libloaderapi", "processthreadsapi", "tlhelp32", "handleapi", "shellapi"] }

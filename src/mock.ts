@@ -1,0 +1,164 @@
+// Stand-in data for design previews in a normal browser. Never used inside the app.
+import type { AppStateDto, Item, Setup } from "./api";
+
+const names: Record<string, string[]> = {
+  Body: ["Octane", "Fennec", "Dominus", "Breakout", "Backfire", "Takumi", "Merc", "Venom", "Batmobile", "Endo", "Nimbus", "Werewolf"],
+  Wheels: ["Cristiano", "Zomba", "Draco", "Dieci", "Tunica", "Lucci", "Almas", "Stallion", "Hikari", "Chakram", "Tomahawk", "Equalizer", "Apex", "Ninja Star", "Infinium", "Reaper"],
+  Decal: ["Octane: Flames", "Octane: Tiger Tiger", "Octane: Dissolver", "Octane: Stripes", "Fennec: Tech", "Fennec: Wings", "Dominus: Skulls", "Octane: Lightning"],
+  "Rocket Boost": ["Alpha Boost", "Hellfire", "Nitrous", "Standard", "Ion", "Sandstorm", "Burnout", "Plasma"],
+  "Goal Explosion": ["Dueling Dragons", "Fireworks", "Hellfire", "Big Splash", "Voxel", "Hammer Head"],
+  Topper: ["Halo", "Sombrero", "Wizard Hat", "Crown", "Antlers"],
+  Antenna: ["Retro Ball", "Cupcake", "Star", "Lightbulb"],
+  Trail: ["Ion", "Rainbow", "Sandstorm", "Hot Rocks"],
+};
+const qualities = ["Common", "Uncommon", "Rare", "VeryRare", "Import", "Exotic", "BlackMarket", "Limited", "Premium", "Legacy"];
+
+function buildItems(): Item[] {
+  const out: Item[] = [];
+  let id = 1000;
+  for (const [slot, list] of Object.entries(names)) {
+    list.forEach((product, i) => {
+      out.push({
+        id: id++,
+        product,
+        slot,
+        quality: qualities[(i * 7 + slot.length) % qualities.length],
+        car: slot === "Decal" ? product.split(":")[0] : null,
+        present: i % 9 !== 8,
+      });
+    });
+  }
+  return out;
+}
+
+const items = buildItems();
+
+let setup: Setup = {
+  version: 1,
+  name: "Night shift",
+  swaps: [
+    { ownedId: 1016, shownId: 1012 + 4, paint: "Titanium White", stripOwnedPaint: true },
+    { ownedId: 1000, shownId: 1001, paint: null, stripOwnedPaint: false },
+  ],
+  decals: [],
+  ball: null,
+  hud: {
+    preset_name: "Cyber Mint",
+    boost: {
+      start_rgb: [40, 230, 170],
+      end_rgb: [150, 255, 220],
+      ring_rgb: [30, 120, 100],
+      disc_rgb: [6, 14, 12],
+      disc_opacity: 0.85,
+      stripes: true,
+      shadow: true,
+      snow: false,
+    },
+  },
+  map: null,
+  plugins: null,
+  acPacks: null,
+};
+
+const state = (): AppStateDto => ({
+  version: "0.1.0",
+  dataDir: "C:\\Users\\you\\AppData\\Local\\Underglow",
+  install: {
+    platform: "steam",
+    root: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\rocketleague",
+    cooked: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\rocketleague\\TAGame\\CookedPCConsole",
+    exe: "",
+  },
+  setup,
+  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true },
+  activePreset: null,
+  gameRunning: false,
+  epicRunning: false,
+  epicNoeac: false,
+  modifiedFiles: 6,
+  bakkes: { installed: true, dataRoot: "C:\\Users\\you\\AppData\\Roaming\\bakkesmod\\bakkesmod", injector: "C:\\Program Files\\BakkesMod\\BakkesMod.exe", running: false },
+});
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  await wait(120);
+  const r = (v: unknown) => v as T;
+  switch (cmd) {
+    case "get_state":
+      return r(state());
+    case "catalog":
+      return r(items);
+    case "save_setup":
+      setup = args?.setup as Setup;
+      return r(undefined);
+    case "editor_data":
+      return r({
+        paints: [
+          ["Titanium White", "#F2F2F2"], ["Black", "#161616"], ["Crimson", "#C8102E"], ["Pink", "#FF5EC9"],
+          ["Cobalt", "#3E4CFF"], ["Sky Blue", "#59C3FF"], ["Burnt Sienna", "#7A3B1A"], ["Saffron", "#FFD84A"],
+          ["Lime", "#9BFF3A"], ["Forest Green", "#2E7D32"], ["Orange", "#FF8A1F"], ["Purple", "#8E44FF"],
+          ["Grey", "#8A8A8A"], ["Gold", "#D4AF37"],
+        ].map(([name, hex]) => ({ name, hex })),
+        finishes: ["Glossy", "Matte", "Metallic", "Pearlescent", "Anodized", "Toon"].map((l) => ({ id: l.toLowerCase(), label: l })),
+        hudPresets: [
+          ["Cyber Mint", [40, 230, 170], [150, 255, 220], [30, 120, 100], [6, 14, 12]],
+          ["OLED Stealth", [120, 120, 128], [240, 240, 245], [60, 60, 66], [0, 0, 0]],
+          ["Solar Gold", [255, 150, 40], [255, 225, 90], [160, 110, 30], [20, 14, 6]],
+          ["Crimson Pulse", [200, 20, 50], [255, 90, 110], [120, 20, 40], [16, 4, 6]],
+        ].map(([n, a, b, c, d]) => ({
+          preset_name: n as string,
+          boost: { start_rgb: a, end_rgb: b, ring_rgb: c, disc_rgb: d, disc_opacity: 0.85, stripes: true, shadow: true, snow: false },
+        })),
+        ballLooks: ["High-Contrast Pro", "OLED Stealth", "Cyber Mint", "Solar Gold"],
+      });
+    case "presets_list":
+      return r([
+        { id: "a", name: "Night shift", updated: Date.now() / 1000 - 3600, swaps: 4, decals: 1, hasBall: true, hasHud: true, map: null, plugins: 3, acPacks: 1, cover: null },
+        { id: "b", name: "Tournament clean", updated: Date.now() / 1000 - 86400 * 3, swaps: 2, decals: 0, hasBall: false, hasHud: true, map: null, plugins: null, acPacks: null, cover: null },
+      ]);
+    case "plugins_installed":
+      return r([
+        { name: "AlphaConsole", enabled: true, size: 2400000, modified: 0, hasSettings: true },
+        { name: "RocketStats", enabled: true, size: 900000, modified: 0, hasSettings: true },
+        { name: "SpeedFlipTrainer", enabled: false, size: 500000, modified: 0, hasSettings: false },
+      ]);
+    case "plugins_online":
+      return r(
+        ["AlphaConsole for BakkesMod", "Predictdator", "RocketStats", "Speedflip Trainer", "Workshop Map Loader", "Ingame Rank"].map((t, i) => ({
+          id: 100 + i, title: t, author: ["glhglh", "Jan_", "Lyliiya", "Halfway"][i % 4], version: `v1.${i}.0`, rating: 3.6 + (i % 4) * 0.35,
+          description: "Shows the predicted ball path and adds a few training helpers to free play.", thumb: null, downloads: `${(i + 2) * 73}.4K`, updated: "11/8/2025",
+        })),
+      );
+    case "ac_list":
+      return r([
+        { name: "Night Lines", enabled: true, decals: ["Night Lines (Octane)"], bodyIds: [23], size: 4200000, preview: null },
+        { name: "Paper Tiger", enabled: false, decals: ["Paper Tiger (Fennec)"], bodyIds: [4284], size: 3800000, preview: null },
+      ]);
+    case "workshop_library":
+      return r([{ id: "dribble-2", name: "Dribble Challenge 2", description: "Ground dribbling course", map_file_rel: "", thumb_file_rel: null, extra_files_rel: [], source_url: null }]);
+    case "workshop_online":
+      return r(
+        ["Lethamyr's Rings", "Dribble Challenge 2", "Speed Jump: Rings 3", "Air Dribble Hoops", "Obstacle Course 4", "Minigolf"].map((n, i) => ({
+          name: n, short_desc: "A course map for practicing car control.", download_url: "x", thumb_url: null, downloads: 12000 * (i + 1), likes: 400 * (i + 2), source: i % 2 ? "Lethamyr" : "BakkesPlugins", direct_download: true,
+        })),
+      );
+    default:
+      return r(undefined);
+  }
+}
+
+const rarityHue: Record<string, number> = { Common: 0, Uncommon: 200, Rare: 220, VeryRare: 270, Import: 355, Exotic: 50, BlackMarket: 320, Limited: 25 };
+
+export function mockImage(kind: string, key: string): string {
+  const n = Number(key) || key.length * 37;
+  const item = items.find((i) => i.id === n);
+  const hue = item ? (rarityHue[item.quality] ?? (n * 47) % 360) : (n * 47) % 360;
+  const sat = item?.quality === "Common" ? 0 : 70;
+  let shape = `<circle cx="128" cy="128" r="70" fill="url(#g)"/><circle cx="128" cy="128" r="28" fill="#111"/>`;
+  if (item?.slot === "Body" || item?.slot === "Decal")
+    shape = `<path d="M30 150 L70 105 L150 95 L215 118 L228 150 Z" fill="url(#g)"/><circle cx="78" cy="156" r="20" fill="#0c0c0e"/><circle cx="186" cy="156" r="20" fill="#0c0c0e"/>`;
+  if (kind !== "icon") shape = `<rect x="0" y="0" width="256" height="256" fill="url(#g)"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} ${sat}% 70%)"/><stop offset="1" stop-color="hsl(${(hue + 30) % 360} ${sat}% 38%)"/></linearGradient></defs>${shape}</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}

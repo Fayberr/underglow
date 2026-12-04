@@ -1,0 +1,52 @@
+# Underglow
+
+A Windows app for customizing Rocket League on Steam and Epic Games. It changes how the game looks on your own PC only, and puts every original file back with one button.
+
+## What it does
+
+- **Item swaps.** Show any car, wheels, boost, goal explosion, topper and more in place of an item you own, with an optional paint color.
+- **Custom decals.** Paint over a decal you own with your own image, with a live 3D preview on the car body and a choice of paint finish. Any custom decal can also be turned into an AlphaConsole pack.
+- **Ball and boost meter.** Ready-made ball looks or your own image, and a fully recolorable boost meter with a live preview.
+- **Workshop maps.** Browse and download workshop maps, or add your own files. The chosen map loads in place of Underpass in free play.
+- **BakkesMod plugins.** Turn installed plugins on and off, uninstall them, install from a zip, or browse and install from BakkesPlugins.
+- **AlphaConsole packs.** Turn packs on and off, add packs from a zip, delete them.
+- **Presets.** Save whole setups, switch between them, and share them as a short code or as a `.ugpreset` file that also carries your images.
+
+## Play online, play offline, restore
+
+- **Play offline** puts the original files back, applies your whole setup, starts BakkesMod if you want it, and starts Rocket League without Easy Anti-Cheat (`-noeac`). On Epic the launch option is set in the Epic Games Launcher settings, which needs the launcher closed for a moment.
+- **Play online** puts every original file back, removes `-noeac` again and starts Rocket League normally with anti-cheat.
+- **Restore originals** puts every changed game file back without starting anything.
+
+Underglow keeps a journal of every file it touches, so restoring works even after a crash. Changed game files must never be used in online matches: they are against Psyonix's rules and can get an account banned.
+
+## Building
+
+Requirements: Node 22 or newer, Rust stable, and on Linux `cargo-xwin` for Windows builds.
+
+```sh
+npm install
+npm run build          # typecheck and bundle the UI
+npm run tauri build    # on Windows
+```
+
+Cross-building the Windows installer from Linux:
+
+```sh
+npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc
+```
+
+`npm run dev` in a normal browser shows the interface with sample data, which is handy for design work.
+
+## Layout
+
+- `src/` the React interface
+- `src-tauri/` the Tauri app: commands, the `ug://` image protocol
+- `crates/underglow-core/` setup model, file journal, launching, BakkesMod, AlphaConsole, presets
+- `crates/rl-core/` the game file engine, vendored from RL Swapper
+
+## Credits
+
+The game file engine in `crates/rl-core` comes from [RL Swapper](https://github.com/c1yq/RL-Swapper) by c1ya, used under the MIT license (see `crates/rl-core/LICENSE` and `crates/rl-core/VENDORED.md`).
+
+Underglow is not affiliated with Psyonix, Epic Games, Valve, BakkesMod or AlphaConsole.

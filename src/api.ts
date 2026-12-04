@@ -1,0 +1,276 @@
+// Typed bridge to the Rust side. In a plain browser (design previews) it falls back to mock data.
+import { invoke as tauriInvoke, isTauri, convertFileSrc } from "@tauri-apps/api/core";
+import { listen as tauriListen } from "@tauri-apps/api/event";
+import { mockInvoke, mockImage } from "./mock";
+
+export type Platform = "steam" | "epic" | "other";
+
+export interface Install {
+  platform: Platform;
+  root: string;
+  cooked: string;
+  exe: string;
+}
+
+export interface SwapOp {
+  ownedId: number;
+  shownId: number;
+  paint?: string | null;
+  stripOwnedPaint: boolean;
+}
+
+export interface DecalOp {
+  decalId: number;
+  image: string;
+  finish?: string | null;
+  coverGlass: boolean;
+}
+
+export interface BallOp {
+  image: string;
+  allModes: boolean;
+}
+
+export interface MapOp {
+  libraryId: string;
+  name: string;
+}
+
+export interface BoostLook {
+  start_rgb: [number, number, number];
+  end_rgb: [number, number, number];
+  ring_rgb: [number, number, number];
+  disc_rgb: [number, number, number];
+  disc_opacity: number;
+  stripes: boolean;
+  shadow: boolean;
+  snow: boolean;
+}
+
+export interface HudConfig {
+  preset_name: string;
+  boost: BoostLook;
+}
+
+export interface Setup {
+  version: number;
+  name: string;
+  swaps: SwapOp[];
+  decals: DecalOp[];
+  ball: BallOp | null;
+  hud: HudConfig | null;
+  map: MapOp | null;
+  plugins: string[] | null;
+  acPacks: string[] | null;
+}
+
+export interface Settings {
+  keepSwapsOnline: boolean;
+  startBakkesOffline: boolean;
+  bakkesExe: string | null;
+  onlineIcons: boolean;
+}
+
+export interface BakkesStatus {
+  installed: boolean;
+  dataRoot: string | null;
+  injector: string | null;
+  running: boolean;
+}
+
+export interface AppStateDto {
+  version: string;
+  dataDir: string;
+  install: Install | null;
+  setup: Setup;
+  settings: Settings;
+  activePreset: string | null;
+  gameRunning: boolean;
+  epicRunning: boolean;
+  epicNoeac: boolean;
+  modifiedFiles: number;
+  bakkes: BakkesStatus;
+}
+
+export interface Item {
+  id: number;
+  product: string;
+  slot: string;
+  quality: string;
+  car: string | null;
+  present: boolean;
+}
+
+export interface EditorData {
+  paints: { name: string; hex: string }[];
+  finishes: { id: string; label: string }[];
+  hudPresets: HudConfig[];
+  ballLooks: string[];
+}
+
+export interface RestoreReport {
+  restored: string[];
+  removedAdded: string[];
+  superseded: string[];
+  failed: string[];
+}
+
+export interface OpResult {
+  label: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface PlayOutcome {
+  launched: boolean;
+  message: string;
+  restore: RestoreReport | null;
+  apply: { results: OpResult[] } | null;
+  notes: string[];
+}
+
+export interface OnlineMap {
+  name: string;
+  short_desc: string;
+  download_url: string;
+  thumb_url: string | null;
+  downloads: number;
+  likes: number;
+  source: string;
+  direct_download: boolean;
+}
+
+export interface LibraryMap {
+  id: string;
+  name: string;
+  description: string;
+  map_file_rel: string;
+  thumb_file_rel: string | null;
+  extra_files_rel: string[];
+  source_url: string | null;
+}
+
+export interface InstalledPlugin {
+  name: string;
+  enabled: boolean;
+  size: number;
+  modified: number;
+  hasSettings: boolean;
+}
+
+export interface OnlinePlugin {
+  id: number;
+  title: string;
+  author: string;
+  version: string;
+  rating: number | null;
+  description: string;
+  thumb: string | null;
+  downloads: string;
+  updated: string;
+}
+
+export interface AcPack {
+  name: string;
+  enabled: boolean;
+  decals: string[];
+  bodyIds: number[];
+  size: number;
+  preview: string | null;
+}
+
+export interface PresetSummary {
+  id: string;
+  name: string;
+  updated: number;
+  swaps: number;
+  decals: number;
+  hasBall: boolean;
+  hasHud: boolean;
+  map: string | null;
+  plugins: number | null;
+  acPacks: number | null;
+  cover: string | null;
+}
+
+export const inTauri = isTauri();
+
+/** The backend signals that Epic must close before its launch options can change. */
+export const EPIC_MUST_CLOSE = "EPIC_MUST_CLOSE";
+
+export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!inTauri) return mockInvoke<T>(cmd, args);
+  try {
+    return await tauriInvoke<T>(cmd, args);
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+  }
+}
+
+export async function listen<T>(event: string, cb: (payload: T) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  return tauriListen<T>(event, (e) => cb(e.payload));
+}
+
+/** URL for an image served by the `ug://` protocol: icon/<id>, asset/<sha>, lthumb/<id>, wthumb/<url>, acprev/<pack>. */
+export function ug(kind: "icon" | "asset" | "lthumb" | "wthumb" | "acprev", key: string | number): string {
+  const path = `${kind}/${key}`;
+  if (!inTauri) return mockImage(kind, String(key));
+  return convertFileSrc(path, "ug");
+}
+
+export const api = {
+  state: () => call<AppStateDto>("get_state"),
+  findInstalls: () => call<Install[]>("find_installs"),
+  setInstall: (path: string) => call<Install>("set_install", { path }),
+  saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  saveSetup: (setup: Setup, activePreset: string | null) => call<void>("save_setup", { setup, activePreset }),
+  catalog: () => call<Item[]>("catalog"),
+  editorData: () => call<EditorData>("editor_data"),
+  importImage: (path: string) => call<string>("import_image", { path }),
+  ballLookImage: (name: string) => call<string>("ball_look_image", { name }),
+  decalTemplate: (car: string) => call<string>("decal_template", { car }),
+  ballTemplate: () => call<string>("ball_template"),
+  saveAssetAs: (id: string, dest: string) => call<void>("save_asset_as", { id, dest }),
+  carMesh: (car: string) => call<ArrayBuffer>("car_mesh", { car }),
+  playOnline: () => call<PlayOutcome>("play_online"),
+  playOffline: () => call<PlayOutcome>("play_offline"),
+  restore: () => call<PlayOutcome>("restore_originals"),
+  closeEpic: () => call<void>("close_epic"),
+  workshopOnline: (force: boolean) => call<OnlineMap[]>("workshop_online", { force }),
+  workshopLibrary: () => call<LibraryMap[]>("workshop_library"),
+  workshopDownload: (item: OnlineMap) => call<LibraryMap>("workshop_download", { item }),
+  workshopImport: (path: string) => call<LibraryMap>("workshop_import", { path }),
+  workshopDelete: (id: string) => call<void>("workshop_delete", { id }),
+  pluginsInstalled: () => call<InstalledPlugin[]>("plugins_installed"),
+  pluginSetEnabled: (name: string, on: boolean) => call<void>("plugin_set_enabled", { name, on }),
+  pluginUninstall: (name: string) => call<void>("plugin_uninstall", { name }),
+  pluginsOnline: (force: boolean) => call<OnlinePlugin[]>("plugins_online", { force }),
+  pluginInstall: (id: number) => call<string[]>("plugin_install", { id }),
+  pluginInstallZip: (path: string) => call<string[]>("plugin_install_zip", { path }),
+  acList: () => call<AcPack[]>("ac_list"),
+  acImport: (path: string) => call<string>("ac_import", { path }),
+  acSetEnabled: (name: string, on: boolean) => call<void>("ac_set_enabled", { name, on }),
+  acDelete: (name: string) => call<void>("ac_delete", { name }),
+  acExportDecal: (decalId: number, packName: string) => call<string>("ac_export_decal", { decalId, packName }),
+  presets: () => call<PresetSummary[]>("presets_list"),
+  presetSave: (name: string, existingId: string | null) => call<PresetSummary>("preset_save", { name, existingId }),
+  presetUse: (id: string) => call<Setup>("preset_use", { id }),
+  presetDelete: (id: string) => call<void>("preset_delete", { id }),
+  presetCode: (id: string | null) => call<{ code: string; omits: string[] }>("preset_code", { id }),
+  presetFromCode: (code: string, name: string) => call<PresetSummary>("preset_from_code", { code, name }),
+  presetExport: (id: string, dest: string) => call<void>("preset_export", { id, dest }),
+  presetImport: (path: string) => call<PresetSummary>("preset_import", { path }),
+};
+
+export const emptySetup = (): Setup => ({
+  version: 1,
+  name: "",
+  swaps: [],
+  decals: [],
+  ball: null,
+  hud: null,
+  map: null,
+  plugins: null,
+  acPacks: null,
+});

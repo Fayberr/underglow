@@ -1,0 +1,183 @@
+import { useState } from "react";
+import { FolderOpen, RefreshCw } from "lucide-react";
+import { api, type Install, type Settings } from "../api";
+import { Notice, Toggle } from "../components/ui";
+import { openLink, pickFile, pickFolder, reveal } from "../files";
+import { useApp } from "../store";
+
+const platformName = (p: Install["platform"]) => (p === "steam" ? "Steam" : p === "epic" ? "Epic Games" : "Custom folder");
+
+export function SettingsPage() {
+  const { st, refresh, reloadCatalog, toast } = useApp();
+  const [found, setFound] = useState<Install[] | null>(null);
+  if (!st) return null;
+  const s = st.settings;
+
+  async function save(patch: Partial<Settings>) {
+    try {
+      await api.saveSettings({ ...s, ...patch });
+      await refresh();
+      if ("onlineIcons" in patch) await reloadCatalog();
+    } catch (e) {
+      toast("bad", "Could not save the setting", (e as Error).message);
+    }
+  }
+
+  async function choose(path: string) {
+    try {
+      const i = await api.setInstall(path);
+      toast("ok", `Using Rocket League on ${platformName(i.platform)}`);
+      setFound(null);
+      await refresh();
+      await reloadCatalog();
+    } catch (e) {
+      toast("bad", "That folder is not a Rocket League install", (e as Error).message);
+    }
+  }
+
+  async function chooseFolder() {
+    const path = await pickFolder("Choose your Rocket League folder");
+    if (path) await choose(path);
+  }
+
+  async function scan() {
+    try {
+      const list = await api.findInstalls();
+      setFound(list);
+      if (!list.length) toast("info", "No Rocket League install found", "Choose the folder yourself.");
+    } catch (e) {
+      toast("bad", "The search did not finish", (e as Error).message);
+    }
+  }
+
+  async function chooseBakkes() {
+    const path = await pickFile("Find BakkesMod.exe", [{ name: "BakkesMod", extensions: ["exe"] }]);
+    if (path) await save({ bakkesExe: path });
+  }
+
+  return (
+    <div className="page single">
+      <section className="page-body">
+        <div className="page-head">
+          <div className="grow">
+            <h1 className="display">Settings</h1>
+          </div>
+        </div>
+        <div className="scroll">
+          <div className="settings">
+            <section className="panel section">
+              <h2 className="title">Rocket League</h2>
+              {st.install ? (
+                <dl className="kv">
+                  <dt>Store</dt>
+                  <dd>{platformName(st.install.platform)}</dd>
+                  <dt>Folder</dt>
+                  <dd>{st.install.root}</dd>
+                </dl>
+              ) : (
+                <Notice>Rocket League was not found. Choose its folder, the one with TAGame and Binaries inside.</Notice>
+              )}
+              <div className="row wrap">
+                <button className="btn" onClick={() => void chooseFolder()}>
+                  <FolderOpen size={15} />
+                  Choose folder
+                </button>
+                <button className="btn ghost" onClick={() => void scan()}>
+                  <RefreshCw size={15} />
+                  Search again
+                </button>
+              </div>
+              {found && found.length > 0 && (
+                <div className="table">
+                  {found.map((i) => (
+                    <div className="list-row" key={i.root}>
+                      <span className="grow">
+                        <b>{platformName(i.platform)}</b>
+                        <span className="small">{i.root}</span>
+                      </span>
+                      {st.install?.root === i.root ? (
+                        <span className="small">In use</span>
+                      ) : (
+                        <button className="btn sm" onClick={() => void choose(i.root)}>
+                          Use this
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="panel section">
+              <h2 className="title">Playing</h2>
+              <Toggle
+                checked={s.keepSwapsOnline}
+                onChange={(v) => void save({ keepSwapsOnline: v })}
+                title="Keep item swaps when playing online"
+                detail="Play online then starts the game without putting the original files back first."
+              />
+              {s.keepSwapsOnline && (
+                <Notice>
+                  Changed game files online are against Psyonix's rules and can get an account banned. Leave this off unless you accept that risk.
+                </Notice>
+              )}
+              <Toggle
+                checked={s.startBakkesOffline}
+                onChange={(v) => void save({ startBakkesOffline: v })}
+                title="Start BakkesMod with Play offline"
+                detail="BakkesMod loads your plugins and AlphaConsole packs."
+              />
+              <div className="row">
+                <span className="grow small">{s.bakkesExe ?? st.bakkes.injector ?? "BakkesMod.exe was not found"}</span>
+                <button className="btn sm" onClick={() => void chooseBakkes()}>
+                  Find BakkesMod.exe
+                </button>
+                {s.bakkesExe && (
+                  <button className="btn sm ghost" onClick={() => void save({ bakkesExe: null })}>
+                    Use the default
+                  </button>
+                )}
+              </div>
+              {st.install?.platform === "epic" && (
+                <span className="small">
+                  Epic launch option -noeac is {st.epicNoeac ? "on, set by Play offline" : "off"}.
+                </span>
+              )}
+            </section>
+
+            <section className="panel section">
+              <h2 className="title">Item pictures</h2>
+              <Toggle
+                checked={s.onlineIcons}
+                onChange={(v) => void save({ onlineIcons: v })}
+                title="Download missing item pictures"
+                detail="Some items have no picture in the game files. Underglow can fetch those once and keep them."
+              />
+            </section>
+
+            <section className="panel section">
+              <h2 className="title">About</h2>
+              <dl className="kv">
+                <dt>Version</dt>
+                <dd className="num">{st.version}</dd>
+                <dt>Data folder</dt>
+                <dd>
+                  <button className="link" onClick={() => void reveal(st.dataDir)}>
+                    {st.dataDir}
+                  </button>
+                </dd>
+              </dl>
+              <p className="small" style={{ margin: 0 }}>
+                Underglow changes game files only on your PC and only for you. Restore originals puts every file back. The file engine is based on{" "}
+                <button className="link" onClick={() => void openLink("https://github.com/c1yq/RL-Swapper")}>
+                  RL Swapper by c1ya
+                </button>
+                , used under the MIT license.
+              </p>
+            </section>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

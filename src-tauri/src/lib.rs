@@ -1,0 +1,768 @@
+//! Tauri layer: commands the UI calls, the `ug://` image protocol and app state.
+//! All real work happens in `underglow-core`; this file only wires it to the window.
+
+mod protocol;
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+use tauri::{AppHandle, Emitter, Manager};
+use underglow_core::alphaconsole;
+use underglow_core::bakkes;
+use underglow_core::game::{self, Install};
+use underglow_core::journal::Journal;
+use underglow_core::launch::{self, OfflineOptions, OnlineOptions, PlayOutcome};
+use underglow_core::paths;
+use underglow_core::presets;
+use underglow_core::rl_swapper::icon_system::IconCacheManager;
+use underglow_core::rl_swapper::mesh_3d::{load_car_body_mesh, DecalPaintFinish};
+use underglow_core::rl_swapper::studio_builders::{generate_builtin_ball_look_for_cooked, HudStudioConfig, BUILTIN_BALL_LOOKS};
+use underglow_core::rl_swapper::templates::{generate_ball_template, generate_decal_template_for_car};
+use underglow_core::rl_swapper::upk_engine::{load_catalog_items, official_paints, CatalogItem};
+use underglow_core::rl_swapper::workshop::{
+    delete_library_map, download_online_workshop_map_with_progress, fetch_all_online_workshop_maps,
+    find_library_map_by_id_or_slug, import_workshop_file_or_zip, list_library_maps, OnlineWorkshopItem,
+    WorkshopMapEntry,
+};
+use underglow_core::setup::Setup;
+use underglow_core::{assets, util};
+
+// ── State ───────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// Keep item swaps in place for Play Online. Off by default: not checked against EAC.
+    pub keep_swaps_online: bool,
+    pub start_bakkes_offline: bool,
+    pub bakkes_exe: Option<PathBuf>,
+    /// Download item icons the game files do not contain.
+    pub online_icons: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { keep_swaps_online: false, start_bakkes_offline: true, bakkes_exe: None, online_icons: true }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Persisted {
+    install: Option<Install>,
+    setup: Setup,
+    settings: Settings,
+    active_preset: Option<String>,
+}
+
+pub struct AppState {
+    data: Mutex<Persisted>,
+    catalog: RwLock<Option<Arc<Catalog>>>,
+    pub(crate) icons: IconCacheManager,
+    /// Held while game files or plugin folders change, so two changes never overlap.
+    game_lock: Mutex<()>,
+}
+
+pub(crate) struct Catalog {
+    pub items: Vec<CatalogItem>,
+    present: HashSet<String>,
+}
+
+impl AppState {
+    fn save(&self) {
+        if let Ok(d) = self.data.lock() {
+            let _ = util::write_json(&paths::state_file(), &*d);
+        }
+    }
+    pub(crate) fn install(&self) -> Option<Install> {
+        self.data.lock().ok()?.install.clone()
+    }
+    fn settings(&self) -> Settings {
+        self.data.lock().map(|d| d.settings.clone()).unwrap_or_default()
+    }
+    fn setup(&self) -> Setup {
+        self.data.lock().map(|d| d.setup.clone()).unwrap_or_default()
+    }
+    pub(crate) fn online_icons(&self) -> bool {
+        self.settings().online_icons
+    }
+    pub(crate) fn catalog(&self) -> Arc<Catalog> {
+        if let Some(c) = self.catalog.read().ok().and_then(|g| g.clone()) {
+            return c;
+        }
+        let cooked = self.install().map(|i| i.cooked);
+        let items = load_catalog_items(cooked.as_deref());
+        let present: HashSet<String> = cooked
+            .and_then(|c| std::fs::read_dir(c).ok())
+            .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect())
+            .unwrap_or_default();
+        let c = Arc::new(Catalog { items, present });
+        if let Ok(mut g) = self.catalog.write() {
+            *g = Some(c.clone());
+        }
+        c
+    }
+    fn reset_catalog(&self) {
+        if let Ok(mut g) = self.catalog.write() {
+            *g = None;
+        }
+    }
+}
+
+fn need_install(st: &AppState) -> Result<Install, String> {
+    st.install().ok_or_else(|| "Choose your Rocket League folder in Settings first".to_string())
+}
+
+/// Runs blocking work off the UI thread.
+async fn blocking<T, F>(app: AppHandle, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&AppHandle, &AppState) -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        f(&app, &st)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn locked<T>(st: &AppState, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let _g = st
+        .game_lock
+        .try_lock()
+        .map_err(|_| "Another change is still running. Wait for it to finish.".to_string())?;
+    f()
+}
+
+// ── App state commands ──────────────────────────────────────────────────────
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StateDto {
+    version: String,
+    data_dir: PathBuf,
+    install: Option<Install>,
+    setup: Setup,
+    settings: Settings,
+    active_preset: Option<String>,
+    game_running: bool,
+    epic_running: bool,
+    epic_noeac: bool,
+    modified_files: usize,
+    bakkes: bakkes::BakkesStatus,
+}
+
+#[tauri::command]
+async fn get_state(app: AppHandle) -> Result<StateDto, String> {
+    blocking(app, |app, st| {
+        let d = st.data.lock().map_err(|e| e.to_string())?.clone();
+        let modified = d.install.as_ref().map_or(0, |i| Journal::load().modified_count(i));
+        Ok(StateDto {
+            version: app.package_info().version.to_string(),
+            data_dir: paths::root(),
+            game_running: game::process_running("RocketLeague.exe"),
+            epic_running: launch::epic_running(),
+            epic_noeac: launch::epic_noeac_set(),
+            modified_files: modified,
+            bakkes: bakkes::status(d.settings.bakkes_exe.as_deref()),
+            install: d.install,
+            setup: d.setup,
+            settings: d.settings,
+            active_preset: d.active_preset,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn find_installs(app: AppHandle) -> Result<Vec<Install>, String> {
+    blocking(app, |_, _| Ok(game::discover())).await
+}
+
+#[tauri::command]
+async fn set_install(app: AppHandle, path: String) -> Result<Install, String> {
+    blocking(app, move |_, st| {
+        let i = Install::from_folder(std::path::Path::new(&path))
+            .ok_or("That folder does not contain Rocket League. Pick the rocketleague folder or TAGame inside it.")?;
+        st.data.lock().map_err(|e| e.to_string())?.install = Some(i.clone());
+        st.save();
+        st.reset_catalog();
+        st.icons.index_cooked_dir(&i.cooked);
+        Ok(i)
+    })
+    .await
+}
+
+#[tauri::command]
+fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) -> Result<(), String> {
+    state.data.lock().map_err(|e| e.to_string())?.settings = settings;
+    state.save();
+    Ok(())
+}
+
+#[tauri::command]
+fn save_setup(state: tauri::State<'_, AppState>, setup: Setup, active_preset: Option<String>) -> Result<(), String> {
+    {
+        let mut d = state.data.lock().map_err(|e| e.to_string())?;
+        d.setup = setup;
+        d.active_preset = active_preset;
+    }
+    state.save();
+    Ok(())
+}
+
+// ── Catalog and editor data ─────────────────────────────────────────────────
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemDto {
+    id: i64,
+    product: String,
+    slot: String,
+    quality: String,
+    /// For decals: the car the decal belongs to ("Octane" in "Octane: Flames").
+    car: Option<String>,
+    /// The item's game file exists in this install.
+    present: bool,
+}
+
+#[tauri::command]
+async fn catalog(app: AppHandle) -> Result<Vec<ItemDto>, String> {
+    blocking(app, |_, st| {
+        let c = st.catalog();
+        Ok(c.items
+            .iter()
+            .filter(|i| !i.product.is_empty())
+            .map(|i| ItemDto {
+                id: i.id,
+                product: i.product.clone(),
+                slot: i.slot.clone(),
+                quality: i.quality.clone(),
+                car: (i.slot == "Decal")
+                    .then(|| i.product.split_once(':').map(|(c, _)| c.trim().to_string()))
+                    .flatten(),
+                present: c.present.is_empty() || c.present.contains(&i.asset_package.to_lowercase()),
+            })
+            .collect())
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct NamedHex {
+    name: String,
+    hex: String,
+}
+
+#[derive(Serialize)]
+struct Finish {
+    id: &'static str,
+    label: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EditorData {
+    paints: Vec<NamedHex>,
+    finishes: Vec<Finish>,
+    hud_presets: Vec<HudStudioConfig>,
+    ball_looks: Vec<&'static str>,
+}
+
+#[tauri::command]
+fn editor_data() -> EditorData {
+    EditorData {
+        paints: official_paints().into_iter().map(|p| NamedHex { name: p.name, hex: p.hex_srgb }).collect(),
+        finishes: DecalPaintFinish::ALL.iter().map(|f| Finish { id: f.id(), label: f.label() }).collect(),
+        hud_presets: HudStudioConfig::PRESETS.iter().map(|n| HudStudioConfig::preset(n)).collect(),
+        ball_looks: BUILTIN_BALL_LOOKS.to_vec(),
+    }
+}
+
+#[tauri::command]
+async fn import_image(app: AppHandle, path: String) -> Result<String, String> {
+    blocking(app, move |_, _| {
+        let bytes = std::fs::read(&path).map_err(|e| format!("Could not read the image: {e}"))?;
+        assets::import_bytes(&bytes)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ball_look_image(app: AppHandle, name: String) -> Result<String, String> {
+    blocking(app, move |_, st| {
+        let cooked = st.install().map(|i| i.cooked);
+        assets::store_image(&generate_builtin_ball_look_for_cooked(&name, cooked.as_deref()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn decal_template(app: AppHandle, car: String) -> Result<String, String> {
+    blocking(app, move |_, st| {
+        let cooked = st.install().map(|i| i.cooked);
+        assets::store_image(&generate_decal_template_for_car(&car, cooked.as_deref()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ball_template(app: AppHandle) -> Result<String, String> {
+    blocking(app, move |_, st| {
+        let cooked = st.install().map(|i| i.cooked);
+        assets::store_image(&generate_ball_template(cooked.as_deref()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn save_asset_as(app: AppHandle, id: String, dest: String) -> Result<(), String> {
+    blocking(app, move |_, _| {
+        let png = assets::read_png(&id)?;
+        std::fs::write(&dest, png).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// The car body mesh for the 3D decal preview, as one binary blob:
+/// u32 vertex count, u32 index count, then positions (f32 x3), normals (f32 x3), uvs (f32 x2), indices (u32),
+/// then the material sections (see below). Positions are in Unreal units: +X forward, +Y right, +Z up.
+#[tauri::command]
+async fn car_mesh(app: AppHandle, car: String) -> Result<tauri::ipc::Response, String> {
+    blocking(app, move |_, st| {
+        let install = need_install(st)?;
+        let cat = st.catalog();
+        let pkg = cat
+            .items
+            .iter()
+            .find(|i| i.slot == "Body" && i.product.eq_ignore_ascii_case(&car) && !i.asset_package.is_empty())
+            .map(|i| i.asset_package.clone())
+            .unwrap_or(car.clone());
+        let mesh = load_car_body_mesh(&install.cooked, &pkg)
+            .or_else(|_| load_car_body_mesh(&install.cooked, &car))
+            .map_err(|e| format!("No 3D model for {car}: {e}"))?;
+        let n = mesh.positions.len();
+        let mut out = Vec::with_capacity(8 + n * 32 + mesh.indices.len() * 4);
+        out.extend((n as u32).to_le_bytes());
+        out.extend((mesh.indices.len() as u32).to_le_bytes());
+        for p in &mesh.positions {
+            p.iter().for_each(|v| out.extend(v.to_le_bytes()));
+        }
+        for i in 0..n {
+            let nrm = mesh.normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0]);
+            nrm.iter().for_each(|v| out.extend(v.to_le_bytes()));
+        }
+        for i in 0..n {
+            let uv = mesh.uvs.get(i).copied().unwrap_or([0.0, 0.0]);
+            uv.iter().for_each(|v| out.extend(v.to_le_bytes()));
+        }
+        for i in &mesh.indices {
+            out.extend(i.to_le_bytes());
+        }
+        // Sections: u32 count, then per section u32 start, u32 count, u32 role (1 = paintable skin).
+        out.extend((mesh.sections.len() as u32).to_le_bytes());
+        for s in &mesh.sections {
+            out.extend(s.index_start.to_le_bytes());
+            out.extend(s.index_count.to_le_bytes());
+            out.extend(u32::from(s.role != "chassis").to_le_bytes());
+        }
+        Ok(tauri::ipc::Response::new(out))
+    })
+    .await
+}
+
+// ── Play and restore ────────────────────────────────────────────────────────
+
+#[derive(Clone, Serialize)]
+struct Progress {
+    done: usize,
+    total: usize,
+    label: String,
+}
+
+#[tauri::command]
+async fn play_online(app: AppHandle) -> Result<PlayOutcome, String> {
+    blocking(app, |_, st| {
+        let install = need_install(st)?;
+        let keep = st.settings().keep_swaps_online;
+        locked(st, || {
+            let mut j = Journal::load();
+            launch::play_online(&install, &mut j, &OnlineOptions { keep_swaps: keep })
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn play_offline(app: AppHandle) -> Result<PlayOutcome, String> {
+    blocking(app, |app, st| {
+        let install = need_install(st)?;
+        let settings = st.settings();
+        let setup = st.setup();
+        let cat = st.catalog();
+        locked(st, || {
+            let mut j = Journal::load();
+            let opts = OfflineOptions {
+                start_bakkesmod: settings.start_bakkes_offline,
+                bakkes_exe: settings.bakkes_exe.as_deref(),
+            };
+            launch::play_offline(&install, &mut j, &cat.items, &setup, &opts, |done, total, label| {
+                let _ = app.emit("apply-progress", Progress { done, total, label: label.to_string() });
+            })
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn restore_originals(app: AppHandle) -> Result<PlayOutcome, String> {
+    blocking(app, |_, st| {
+        let install = need_install(st)?;
+        locked(st, || launch::restore_originals(&install, &mut Journal::load()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn close_epic(app: AppHandle) -> Result<(), String> {
+    blocking(app, |_, _| launch::close_epic()).await
+}
+
+// ── Workshop maps ───────────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn workshop_online(app: AppHandle, force: bool) -> Result<Vec<OnlineWorkshopItem>, String> {
+    blocking(app, move |_, _| fetch_all_online_workshop_maps(force)).await
+}
+
+#[tauri::command]
+async fn workshop_library(app: AppHandle) -> Result<Vec<WorkshopMapEntry>, String> {
+    blocking(app, |_, _| Ok(list_library_maps())).await
+}
+
+#[derive(Clone, Serialize)]
+struct DownloadProgress {
+    name: String,
+    done: u64,
+    total: Option<u64>,
+    message: String,
+}
+
+#[tauri::command]
+async fn workshop_download(app: AppHandle, item: OnlineWorkshopItem) -> Result<WorkshopMapEntry, String> {
+    blocking(app, move |app, _| {
+        let name = item.name.clone();
+        download_online_workshop_map_with_progress(&item, |done, total, msg| {
+            let _ = app.emit(
+                "workshop-progress",
+                DownloadProgress { name: name.clone(), done, total, message: msg.to_string() },
+            );
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn workshop_import(app: AppHandle, path: String) -> Result<WorkshopMapEntry, String> {
+    blocking(app, move |_, _| import_workshop_file_or_zip(std::path::Path::new(&path), None, None)).await
+}
+
+#[tauri::command]
+async fn workshop_delete(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |_, st| {
+        let e = find_library_map_by_id_or_slug(&id).ok_or("That map is no longer in your library")?;
+        delete_library_map(&e)?;
+        let mut d = st.data.lock().map_err(|e| e.to_string())?;
+        if d.setup.map.as_ref().map_or(false, |m| m.library_id == id) {
+            d.setup.map = None;
+        }
+        drop(d);
+        st.save();
+        Ok(())
+    })
+    .await
+}
+
+// ── BakkesMod ───────────────────────────────────────────────────────────────
+
+fn bakkes_root() -> Result<PathBuf, String> {
+    bakkes::data_root()
+        .filter(|r| r.is_dir())
+        .ok_or_else(|| "BakkesMod is not installed. Get it from bakkesmod.com, start it once, then come back.".into())
+}
+
+#[tauri::command]
+async fn plugins_installed(app: AppHandle) -> Result<Vec<bakkes::InstalledPlugin>, String> {
+    blocking(app, |_, _| Ok(bakkes::data_root().map(|r| bakkes::list_installed_in(&r)).unwrap_or_default())).await
+}
+
+#[tauri::command]
+async fn plugin_set_enabled(app: AppHandle, name: String, on: bool) -> Result<(), String> {
+    blocking(app, move |_, st| locked(st, || bakkes::set_enabled_in(&bakkes_root()?, &name, on))).await
+}
+
+#[tauri::command]
+async fn plugin_uninstall(app: AppHandle, name: String) -> Result<(), String> {
+    blocking(app, move |_, st| locked(st, || bakkes::uninstall_in(&bakkes_root()?, &name))).await
+}
+
+#[tauri::command]
+async fn plugins_online(app: AppHandle, force: bool) -> Result<Vec<bakkes::OnlinePlugin>, String> {
+    blocking(app, move |_, _| bakkes::fetch_catalog(force)).await
+}
+
+#[tauri::command]
+async fn plugin_install(app: AppHandle, id: u32) -> Result<Vec<String>, String> {
+    blocking(app, move |_, st| locked(st, || bakkes::install_online_in(&bakkes_root()?, id))).await
+}
+
+#[tauri::command]
+async fn plugin_install_zip(app: AppHandle, path: String) -> Result<Vec<String>, String> {
+    blocking(app, move |_, st| {
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        locked(st, || bakkes::install_zip_in(&bakkes_root()?, &bytes))
+    })
+    .await
+}
+
+// ── AlphaConsole ────────────────────────────────────────────────────────────
+
+fn ac_root() -> Result<PathBuf, String> {
+    alphaconsole::decal_root().ok_or_else(|| "BakkesMod's data folder was not found".to_string())
+}
+
+#[tauri::command]
+async fn ac_list(app: AppHandle) -> Result<Vec<alphaconsole::AcPack>, String> {
+    blocking(app, |_, _| Ok(alphaconsole::list_in(&ac_root()?, &paths::parked_ac_dir()))).await
+}
+
+#[tauri::command]
+async fn ac_import(app: AppHandle, path: String) -> Result<String, String> {
+    blocking(app, move |_, st| {
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        let stem = std::path::Path::new(&path).file_stem().unwrap_or_default().to_string_lossy().to_string();
+        locked(st, || alphaconsole::import_zip_in(&ac_root()?, &bytes, &stem))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ac_set_enabled(app: AppHandle, name: String, on: bool) -> Result<(), String> {
+    blocking(app, move |_, st| {
+        locked(st, || alphaconsole::set_enabled_in(&ac_root()?, &paths::parked_ac_dir(), &name, on))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ac_delete(app: AppHandle, name: String) -> Result<(), String> {
+    blocking(app, move |_, st| locked(st, || alphaconsole::delete_in(&ac_root()?, &paths::parked_ac_dir(), &name)))
+        .await
+}
+
+/// Saves one of the setup's custom decals as an AlphaConsole pack for its car.
+#[tauri::command]
+async fn ac_export_decal(app: AppHandle, decal_id: i64, pack_name: String) -> Result<String, String> {
+    blocking(app, move |_, st| {
+        let setup = st.setup();
+        let op = setup.decals.iter().find(|d| d.decal_id == decal_id).ok_or("That decal is not in your setup")?;
+        let cat = st.catalog();
+        let decal = cat.items.iter().find(|i| i.id == decal_id).ok_or("Unknown decal")?;
+        let car = decal.product.split_once(':').map(|(c, _)| c.trim().to_string()).ok_or("This decal has no car")?;
+        let body = cat
+            .items
+            .iter()
+            .find(|i| i.slot == "Body" && i.product.eq_ignore_ascii_case(&car))
+            .ok_or_else(|| format!("{car} was not found in the catalog"))?;
+        let png = assets::read_png(&op.image)?;
+        locked(st, || alphaconsole::export_decal_in(&ac_root()?, &pack_name, &car, body.id, &png))
+    })
+    .await
+}
+
+// ── Presets ─────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn presets_list(app: AppHandle) -> Result<Vec<presets::PresetSummary>, String> {
+    blocking(app, |_, _| Ok(presets::list().iter().map(|p| p.summary()).collect())).await
+}
+
+#[tauri::command]
+async fn preset_save(app: AppHandle, name: String, existing_id: Option<String>) -> Result<presets::PresetSummary, String> {
+    blocking(app, move |_, st| {
+        let p = presets::save(&name, &st.setup(), existing_id.as_deref())?;
+        {
+            let mut d = st.data.lock().map_err(|e| e.to_string())?;
+            d.active_preset = Some(p.id.clone());
+            d.setup.name = p.name.clone();
+        }
+        st.save();
+        Ok(p.summary())
+    })
+    .await
+}
+
+/// Makes a preset the active setup. Game files change on the next Play Offline.
+#[tauri::command]
+async fn preset_use(app: AppHandle, id: String) -> Result<Setup, String> {
+    blocking(app, move |_, st| {
+        let p = presets::load(&id)?;
+        {
+            let mut d = st.data.lock().map_err(|e| e.to_string())?;
+            d.setup = p.setup.clone();
+            d.active_preset = Some(p.id);
+        }
+        st.save();
+        Ok(p.setup)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn preset_delete(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |_, st| {
+        presets::delete(&id)?;
+        let mut d = st.data.lock().map_err(|e| e.to_string())?;
+        if d.active_preset.as_deref() == Some(&id) {
+            d.active_preset = None;
+        }
+        drop(d);
+        st.save();
+        Ok(())
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct ShareCode {
+    code: String,
+    omits: Vec<&'static str>,
+}
+
+#[tauri::command]
+async fn preset_code(app: AppHandle, id: Option<String>) -> Result<ShareCode, String> {
+    blocking(app, move |_, st| {
+        let setup = match id {
+            Some(id) => presets::load(&id)?.setup,
+            None => st.setup(),
+        };
+        Ok(ShareCode { code: presets::to_code(&setup)?, omits: presets::code_omits(&setup) })
+    })
+    .await
+}
+
+/// Reads a share code and saves it as a new preset.
+#[tauri::command]
+async fn preset_from_code(app: AppHandle, code: String, name: String) -> Result<presets::PresetSummary, String> {
+    blocking(app, move |_, _| {
+        let setup = presets::from_code(&code)?;
+        let name = if name.trim().is_empty() {
+            if setup.name.trim().is_empty() { "Shared preset".to_string() } else { setup.name.clone() }
+        } else {
+            name
+        };
+        Ok(presets::save(&name, &setup, None)?.summary())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn preset_export(app: AppHandle, id: String, dest: String) -> Result<(), String> {
+    blocking(app, move |_, _| presets::export_file(&presets::load(&id)?, std::path::Path::new(&dest))).await
+}
+
+#[tauri::command]
+async fn preset_import(app: AppHandle, path: String) -> Result<presets::PresetSummary, String> {
+    blocking(app, move |_, _| Ok(presets::import_file(std::path::Path::new(&path))?.summary())).await
+}
+
+// ── Startup ─────────────────────────────────────────────────────────────────
+
+fn load_state() -> Persisted {
+    let mut d: Persisted = util::read_json(&paths::state_file()).unwrap_or_default();
+    let valid = d.install.as_ref().map_or(false, |i| i.cooked.is_dir());
+    if !valid {
+        d.install = game::discover().into_iter().next();
+    }
+    d
+}
+
+pub fn run() {
+    paths::wire_engine();
+    let persisted = load_state();
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(AppState {
+            data: Mutex::new(persisted),
+            catalog: RwLock::new(None),
+            icons: IconCacheManager::new(),
+            game_lock: Mutex::new(()),
+        })
+        .register_asynchronous_uri_scheme_protocol("ug", protocol::handle)
+        .setup(|app| {
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let st = handle.state::<AppState>();
+                st.save();
+                if let Some(i) = st.install() {
+                    st.icons.index_cooked_dir(&i.cooked);
+                }
+                let _ = st.catalog();
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            find_installs,
+            set_install,
+            save_settings,
+            save_setup,
+            catalog,
+            editor_data,
+            import_image,
+            ball_look_image,
+            decal_template,
+            ball_template,
+            save_asset_as,
+            car_mesh,
+            play_online,
+            play_offline,
+            restore_originals,
+            close_epic,
+            workshop_online,
+            workshop_library,
+            workshop_download,
+            workshop_import,
+            workshop_delete,
+            plugins_installed,
+            plugin_set_enabled,
+            plugin_uninstall,
+            plugins_online,
+            plugin_install,
+            plugin_install_zip,
+            ac_list,
+            ac_import,
+            ac_set_enabled,
+            ac_delete,
+            ac_export_decal,
+            presets_list,
+            preset_save,
+            preset_use,
+            preset_delete,
+            preset_code,
+            preset_from_code,
+            preset_export,
+            preset_import,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Underglow");
+}
