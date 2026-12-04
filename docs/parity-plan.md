@@ -22,7 +22,7 @@ Only the documented local feed (https://www.rocketleague.com/developer/stats-api
 
 | Feature | State |
 | --- | --- |
-| Switch the feed on from the app | Built (on most PCs it is already on, measured on one) |
+| Switch the feed on from the app | Built (it was already on, on the one PC checked) |
 | Live score with boost for your own team | Built, format checked against a live online match |
 | Session stats and match history | Built, not yet tried through a full match |
 | Overlay window during a match | Built, not yet seen over the game |
