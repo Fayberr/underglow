@@ -126,6 +126,34 @@ pub fn generate_procedural_sky(preset: &str, width: u32, height: u32) -> RgbaIma
     })
 }
 
+/// The sky dome wraps the picture once around, bottom edge at the horizon, and gathers the whole top edge into
+/// the one point straight overhead. Whatever differs from left to right near the top would meet there as a
+/// pinwheel, so those differences fade out upwards: each row goes towards its own average colour, fully at the
+/// top and not at all from halfway down.
+pub fn settle_zenith(img: &mut RgbaImage) {
+    let (w, h) = img.dimensions();
+    if w == 0 {
+        return;
+    }
+    let reach = h as f32 * 0.5;
+    for y in 0..h.div_ceil(2) {
+        let t = (y as f32 / reach).min(1.0);
+        let keep = t * t * (3.0 - 2.0 * t);
+        let mut sum = [0u64; 4];
+        for x in 0..w {
+            for (s, v) in sum.iter_mut().zip(img.get_pixel(x, y).0) {
+                *s += u64::from(v);
+            }
+        }
+        let mean = sum.map(|s| s as f32 / w as f32);
+        for x in 0..w {
+            for (v, m) in img.get_pixel_mut(x, y).0.iter_mut().zip(mean) {
+                *v = (m + (f32::from(*v) - m) * keep).round() as u8;
+            }
+        }
+    }
+}
+
 pub(super) fn is_sky_dome_mesh_name(mesh_name: &str) -> bool {
     let low = mesh_name.to_ascii_lowercase();
     matches!(
@@ -289,7 +317,8 @@ pub fn inject_custom_sky_into_arena(
     let pristine = if bak.is_file() { bak.clone() } else { target_path.clone() };
     let (upk, orig_raw) = unpack_upk_from_disk(&pristine)?;
 
-    let bright_sky = scale_image_brightness(sky_img, brightness_scale);
+    let mut bright_sky = scale_image_brightness(sky_img, brightness_scale);
+    settle_zenith(&mut bright_sky);
     let mut mod_bytes = upk.file_bytes.clone();
     let mut replacements: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut added_exports: Vec<AddedExportSpec> = Vec::new();
@@ -682,3 +711,27 @@ where
     Ok((succeeded, skipped))
 }
 
+
+#[cfg(test)]
+mod zenith_tests {
+    use super::*;
+
+    #[test]
+    fn one_colour_meets_overhead_and_the_horizon_is_untouched() {
+        // Stripes from top to bottom, the worst case at the zenith.
+        let src = RgbaImage::from_fn(64, 32, |x, _| if x < 32 { Rgba([200, 20, 80, 255]) } else { Rgba([10, 6, 20, 255]) });
+        let mut sky = src.clone();
+        settle_zenith(&mut sky);
+        assert!((0..64).all(|x| sky.get_pixel(x, 0) == sky.get_pixel(0, 0)), "top row is one colour");
+        assert_eq!(*sky.get_pixel(0, 0), Rgba([105, 13, 50, 255]), "and it is the row's average");
+        for y in 16..32 {
+            assert!((0..64).all(|x| sky.get_pixel(x, y) == src.get_pixel(x, y)), "lower half kept");
+        }
+        // Contrast only grows on the way down.
+        let spread = |y| i32::from(sky.get_pixel(0, y).0[0]) - i32::from(sky.get_pixel(63, y).0[0]);
+        assert!((1..16).all(|y| spread(y) >= spread(y - 1)));
+        // Odd and tiny sizes do not panic.
+        settle_zenith(&mut RgbaImage::new(1, 1));
+        settle_zenith(&mut RgbaImage::new(3, 5));
+    }
+}
