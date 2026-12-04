@@ -12,7 +12,7 @@ No code is copied from any of them.
 | Own picture on banners, avatar borders, antenna flags | Built, not yet seen in game |
 | Own loading screen and startup window | Built, not yet seen in game |
 | Sound swaps, own sounds, muting | Built, not yet seen in game |
-| Two-tone paint and glow | Planned |
+| Two-tone paint and glow | Built, not yet seen in game |
 | Put originals back by itself after the game closes | Built, not yet tried on a real game |
 | Graphics presets | Planned |
 

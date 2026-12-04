@@ -20,7 +20,8 @@ use rl_swapper::studio_builders::{
     HudStudioConfig, RL_FLAG_ASPECT,
 };
 use rl_swapper::upk_engine::{
-    official_paints, swap_item_packages_with_options, CatalogItem, PaintColorSpec,
+    inspect_item_color_profile_opt, official_paints, swap_item_packages_with_paint_options, CatalogItem,
+    ItemColorProfile, MultiTonePaintOptions, PaintChannelOverride, PaintColorSpec,
 };
 use rl_swapper::workshop::{find_library_map_by_id_or_slug, load_workshop_map_into_underpass};
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,42 @@ pub struct SwapOp {
     /// Stops the paint on your owned item from tinting the shown item.
     #[serde(default)]
     pub strip_owned_paint: bool,
+    /// A second color for one of the item's other color parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<SecondPaint>,
+    /// Glow strength for painted parts that shine. 1.0 is the game's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glow: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondPaint {
+    /// The color part's name inside the item file, as reported by `color_profile`.
+    pub param: String,
+    pub label: String,
+    /// Official paint name or hex color, like `SwapOp::paint`.
+    pub paint: String,
+}
+
+impl SwapOp {
+    pub fn paint_options(&self) -> MultiTonePaintOptions {
+        MultiTonePaintOptions {
+            primary: self.paint.as_deref().map(paint_spec),
+            secondary: self.second.as_ref().map(|s| PaintChannelOverride {
+                param_name: s.param.clone(),
+                label: s.label.clone(),
+                color: paint_spec(&s.paint),
+            }),
+            glow_scale: self.glow.filter(|g| g.is_finite()).unwrap_or(1.0).clamp(0.2, 3.0),
+        }
+    }
+}
+
+/// The color parts an item really has, read from its file. `None` when the file cannot be read.
+pub fn color_profile(install: &Install, catalog: &[CatalogItem], item_id: i64) -> Option<ItemColorProfile> {
+    let item = find(catalog, item_id).ok()?;
+    inspect_item_color_profile_opt(&install.cooked, &item.asset_package)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -274,9 +311,10 @@ pub fn apply_swap(install: &Install, journal: &mut Journal, catalog: &[CatalogIt
         (Err(e), _) | (_, Err(e)) => return OpResult { label: "Item swap".into(), ok: false, message: e },
     };
     let label = format!("{} as {}", shown.product, owned.product);
-    let paint = op.paint.as_deref().map(paint_spec);
+    // This entry point keeps a chosen color even when the owned item's paint is being ignored.
+    let paint = op.paint_options();
     run_op(install, journal, &label, || {
-        swap_item_packages_with_options(&install.cooked, &shown, &owned, paint.as_ref(), op.strip_owned_paint)
+        swap_item_packages_with_paint_options(&install.cooked, &shown, &owned, &paint, op.strip_owned_paint)
     })
 }
 
@@ -485,12 +523,25 @@ mod tests {
     #[test]
     fn put_swap_replaces_same_owned_item() {
         let mut s = Setup::default();
-        s.put_swap(SwapOp { owned_id: 23, shown_id: 403, paint: None, strip_owned_paint: false });
-        s.put_swap(SwapOp { owned_id: 23, shown_id: 4284, paint: Some("Titanium White".into()), strip_owned_paint: true });
-        s.put_swap(SwapOp { owned_id: 30, shown_id: 403, paint: None, strip_owned_paint: false });
+        s.put_swap(SwapOp { owned_id: 23, shown_id: 403, paint: None, strip_owned_paint: false, second: None, glow: None });
+        s.put_swap(SwapOp { owned_id: 23, shown_id: 4284, paint: Some("Titanium White".into()), strip_owned_paint: true, second: None, glow: None });
+        s.put_swap(SwapOp { owned_id: 30, shown_id: 403, paint: None, strip_owned_paint: false, second: None, glow: None });
         assert_eq!(s.swaps.len(), 2);
         assert_eq!(s.swaps[0].shown_id, 4284);
         assert_eq!(s.swaps[1].owned_id, 30);
+    }
+
+    #[test]
+    fn a_chosen_color_survives_ignoring_the_owned_paint() {
+        let op: SwapOp = serde_json::from_str(r##"{"ownedId":1,"shownId":2,"paint":"#ff2e4c","stripOwnedPaint":true,
+            "second":{"param":"InnerColor","label":"Inner Core","paint":"Lime"},"glow":9.0}"##).unwrap();
+        let o = op.paint_options();
+        assert!(o.is_active());
+        assert_eq!(o.secondary.unwrap().color.name, "Lime");
+        assert_eq!(o.glow_scale, 3.0);
+        let plain: SwapOp = serde_json::from_str(r#"{"ownedId":1,"shownId":2}"#).unwrap();
+        assert!(!plain.paint_options().is_active());
+        assert_eq!(plain.paint_options().glow_scale, 1.0);
     }
 
     #[test]

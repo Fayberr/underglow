@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight, Trash2 } from "lucide-react";
-import type { Item, SwapOp } from "../api";
+import { api, type ColorParts, type Item, type SwapOp } from "../api";
+import { PaintPicker } from "../components/PaintPicker";
 import { ItemArt, ItemGrid, ItemPicker, Notice, Rarity, SearchBox, sortItems, Toggle, type Sort } from "../components/ui";
 import { matches, plural, rarityColor, slotLabel, slotNoun, SLOTS } from "../lib";
 import { useApp } from "../store";
@@ -106,13 +107,34 @@ function SwapEditor({ item, candidates }: { item: Item; candidates: Item[] }) {
   const [paint, setPaint] = useState<string | null>(existing?.paint ?? null);
   const [strip, setStrip] = useState(existing?.stripOwnedPaint ?? true);
   const [picking, setPicking] = useState(false);
-  const [hex, setHex] = useState(paint?.startsWith("#") ? paint : "#");
+  const [second, setSecond] = useState(existing?.second ?? null);
+  const [glow, setGlowAmount] = useState(existing?.glow ?? 1);
+  const [parts, setParts] = useState<ColorParts | null>(null);
   const replacedBy = setup.swaps.find((s) => s.ownedId === item.id);
   const paintable = !UNPAINTED.has(item.slot);
+  const colored = paint != null || second != null;
+  const glows = !!parts?.supportsGlow && colored;
+
+  useEffect(() => {
+    if (!paintable || !item.present) return;
+    let gone = false;
+    // Without the parts the item can still be painted in one color.
+    api.colorParts(item.id).then((p) => !gone && setParts(p), () => {});
+    return () => {
+      gone = true;
+    };
+  }, [item.id, item.present, paintable]);
 
   function save() {
     if (!owned) return;
-    const op: SwapOp = { ownedId: owned.id, shownId: item.id, paint: paintable ? paint : null, stripOwnedPaint: strip };
+    const op: SwapOp = {
+      ownedId: owned.id,
+      shownId: item.id,
+      paint: paintable ? paint : null,
+      stripOwnedPaint: strip,
+      second: paintable ? second : null,
+      glow: paintable && glows && glow !== 1 ? glow : null,
+    };
     updateSetup((s) => ({ ...s, swaps: [...s.swaps.filter((x) => x.ownedId !== owned.id && x.shownId !== item.id), op] }));
     toast("ok", existing ? "Swap updated" : "Swap added", `${item.product} shows in place of ${owned.product} after ${playButtons}.`);
   }
@@ -170,28 +192,44 @@ function SwapEditor({ item, candidates }: { item: Item; candidates: Item[] }) {
             <h3 className="section-title">Paint</h3>
             <span className="small">{paint ?? "Unpainted"}</span>
           </div>
-          <div className="swatches">
-            <button className="swatch none" aria-pressed={paint == null} onClick={() => setPaint(null)} title="Unpainted" aria-label="Unpainted" />
-            {editor.paints.map((p) => (
-              <button key={p.name} className="swatch" style={{ background: p.hex }} aria-pressed={paint === p.name} onClick={() => setPaint(p.name)} title={p.name} aria-label={p.name} />
-            ))}
-          </div>
-          <div className="row">
-            <input
-              className="input num"
-              value={hex}
-              maxLength={7}
-              onChange={(e) => {
-                const v = e.target.value.startsWith("#") ? e.target.value : `#${e.target.value}`;
-                setHex(v);
-                if (/^#[0-9a-fA-F]{6}$/.test(v)) setPaint(v.toUpperCase());
-              }}
-              placeholder="#FF2E4C"
-              aria-label="Custom paint color"
-            />
-            <span className="swatch" style={{ width: 34, flex: "none", background: /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : "transparent" }} aria-hidden />
-          </div>
+          <PaintPicker paints={editor.paints} value={paint} onChange={setPaint} noneLabel="Unpainted" label="paint color" />
           <Toggle checked={strip} onChange={setStrip} title="Ignore my item's paint" detail="Stops the paint on the item you own from tinting this one." />
+        </div>
+      )}
+
+      {paintable && editor && !!parts?.others.length && (
+        <div className="section">
+          <div className="section-head">
+            <h3 className="section-title">Second color</h3>
+            <span className="small">{second ? `${second.label}, ${second.paint}` : "Off"}</span>
+          </div>
+          <select
+            className="input"
+            aria-label="Part for the second color"
+            value={second?.param ?? ""}
+            onChange={(e) => {
+              const part = parts.others.find((p) => p.param === e.target.value);
+              setSecond(part ? { param: part.param, label: part.label, paint: second?.paint ?? part.hex } : null);
+            }}
+          >
+            <option value="">No second color</option>
+            {parts.others.map((p) => (
+              <option key={p.param} value={p.param}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {second && <PaintPicker paints={editor.paints} value={second.paint} onChange={(v) => setSecond(v ? { ...second, paint: v } : null)} label="second color" />}
+        </div>
+      )}
+
+      {glows && (
+        <div className="section">
+          <div className="section-head">
+            <h3 className="section-title">Glow strength</h3>
+            <span className="small num">{Math.round(glow * 100)}%</span>
+          </div>
+          <input type="range" className="slider" aria-label="Glow strength" min={20} max={300} step={10} value={Math.round(glow * 100)} onChange={(e) => setGlowAmount(Number(e.target.value) / 100)} />
         </div>
       )}
 
@@ -237,6 +275,7 @@ function SwapList({ swaps, byId, onSelect, onRemove }: { swaps: SwapOp[]; byId: 
                 <span className="small">
                   on {owned?.product ?? `item ${s.ownedId}`}
                   {s.paint ? `, ${s.paint}` : ""}
+                  {s.second ? `, ${s.second.paint} ${s.second.label.toLowerCase()}` : ""}
                 </span>
               </button>
               <button className="btn ghost sm icon" aria-label="Remove swap" title="Remove swap" onClick={() => onRemove(s.ownedId)}>

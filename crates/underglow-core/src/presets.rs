@@ -266,7 +266,7 @@ mod tests {
 
     fn sample() -> Setup {
         let mut s = Setup::default();
-        s.put_swap(SwapOp { owned_id: 23, shown_id: 4284, paint: Some("Titanium White".into()), strip_owned_paint: true });
+        s.put_swap(SwapOp { owned_id: 23, shown_id: 4284, paint: Some("Titanium White".into()), strip_owned_paint: true, second: None, glow: None });
         s.map = Some(MapOp { library_id: "dribble-2".into(), name: "Dribble Challenge 2".into() });
         s.plugins = Some(vec!["AlphaConsole".into()]);
         s

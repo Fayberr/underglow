@@ -98,6 +98,15 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
     case "save_setup":
       setup = args?.setup as Setup;
       return r(undefined);
+    case "color_parts":
+      return {
+        mainLabel: "Outer Flame",
+        others: [
+          { param: "InnerColor", label: "Inner Core", hex: "#FFD27A" },
+          { param: "SmokeColor", label: "Smoke", hex: "#5A5A66" },
+        ],
+        supportsGlow: true,
+      } as T;
     case "editor_data":
       return r({
         paints: [

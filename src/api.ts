@@ -17,6 +17,14 @@ export interface SwapOp {
   shownId: number;
   paint?: string | null;
   stripOwnedPaint: boolean;
+  second?: { param: string; label: string; paint: string } | null;
+  glow?: number | null;
+}
+
+export interface ColorParts {
+  mainLabel: string;
+  others: { param: string; label: string; hex: string }[];
+  supportsGlow: boolean;
 }
 
 export interface DecalOp {
@@ -278,6 +286,7 @@ export const api = {
   saveSetup: (setup: Setup, activePreset: string | null) => call<void>("save_setup", { setup, activePreset }),
   catalog: () => call<Item[]>("catalog"),
   editorData: () => call<EditorData>("editor_data"),
+  colorParts: (itemId: number) => call<ColorParts | null>("color_parts", { itemId }),
   importImage: (path: string) => call<string>("import_image", { path }),
   ballLookImage: (name: string) => call<string>("ball_look_image", { name }),
   decalTemplate: (car: string) => call<string>("decal_template", { car }),

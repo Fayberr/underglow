@@ -308,6 +308,42 @@ fn editor_data() -> EditorData {
     }
 }
 
+#[derive(Serialize)]
+struct ColorPart {
+    param: String,
+    label: String,
+    hex: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ColorParts {
+    main_label: String,
+    others: Vec<ColorPart>,
+    supports_glow: bool,
+}
+
+/// Which parts of an item can take their own color.
+#[tauri::command]
+async fn color_parts(app: AppHandle, item_id: i64) -> Result<Option<ColorParts>, String> {
+    blocking(app, move |_, st| {
+        let Some(install) = st.install() else { return Ok(None) };
+        Ok(setup::color_profile(&install, &st.catalog().items, item_id).map(|p| ColorParts {
+            main_label: p.primary_label,
+            others: p
+                .secondary_channels
+                .into_iter()
+                .map(|c| {
+                    let [r, g, b] = c.default_rgb;
+                    ColorPart { param: c.param_name, label: c.label, hex: format!("#{r:02X}{g:02X}{b:02X}") }
+                })
+                .collect(),
+            supports_glow: p.supports_glow,
+        }))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn import_image(app: AppHandle, path: String) -> Result<String, String> {
     blocking(app, move |_, _| {
@@ -886,6 +922,7 @@ pub fn run() {
             save_setup,
             catalog,
             editor_data,
+            color_parts,
             import_image,
             ball_look_image,
             decal_template,
