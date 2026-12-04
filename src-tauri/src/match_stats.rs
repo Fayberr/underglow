@@ -54,7 +54,7 @@ impl Hub {
         }
     }
 
-    fn feed(&self, app: &AppHandle) -> Snapshot {
+    pub(crate) fn feed(&self, app: &AppHandle) -> Snapshot {
         let settings = app.state::<AppState>().settings();
         Snapshot {
             connected: self.connected.load(Ordering::Relaxed),
@@ -70,9 +70,9 @@ impl Hub {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
-    connected: bool,
-    live: Option<Live>,
-    session: Session,
+    pub(crate) connected: bool,
+    pub(crate) live: Option<Live>,
+    pub(crate) session: Session,
     /// Which parts the overlay draws.
     show_session: bool,
     show_pad: bool,

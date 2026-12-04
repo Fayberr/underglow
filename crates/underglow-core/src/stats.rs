@@ -96,6 +96,7 @@ pub struct Goal {
 #[serde(rename_all = "camelCase")]
 pub struct Live {
     pub arena: String,
+    pub playlist: Option<i64>,
     pub time_seconds: i64,
     pub overtime: bool,
     pub replay: bool,
@@ -357,6 +358,7 @@ fn update(m: &mut Match, data: &Value) {
     m.live.overtime = flag(game, "bOvertime");
     m.live.replay = flag(game, "bReplay");
     m.playlist = game["PlaylistId"].as_i64().or(m.playlist);
+    m.live.playlist = m.playlist;
     for t in game["Teams"].as_array().into_iter().flatten() {
         if let Some(i) = team_of(t) {
             let color = text(t, "ColorPrimary");
@@ -404,6 +406,21 @@ fn update(m: &mut Match, data: &Value) {
             *m.camera_votes.entry(car).or_default() += 1;
         }
     }
+}
+
+/// Names for the playlists seen most. Others show without a name.
+pub fn playlist_name(id: Option<i64>) -> Option<&'static str> {
+    Some(match id? {
+        1 => "Casual duel",
+        2 => "Casual doubles",
+        3 => "Casual standard",
+        4 => "Casual chaos",
+        6 => "Private match",
+        10 => "Ranked duel",
+        11 => "Ranked doubles",
+        13 => "Ranked standard",
+        _ => return None,
+    })
 }
 
 /// "UF_Night_P" becomes "Futura Garden (Night)" for arenas the app knows.

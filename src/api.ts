@@ -131,6 +131,7 @@ export interface Settings {
   matchStats: boolean;
   overlay: boolean;
   inputOverlay: boolean;
+  discordStatus: boolean;
   overlayCorner: Corner;
   cueSounds: Partial<Record<Cue, string>>;
 }
@@ -236,6 +237,7 @@ export interface AppStateDto {
   epicNoeac: boolean;
   modifiedFiles: number;
   bakkes: BakkesStatus;
+  discordAvailable: boolean;
 }
 
 export interface Item {

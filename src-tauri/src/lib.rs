@@ -1,6 +1,7 @@
 //! Tauri layer: commands the UI calls, the `ug://` image protocol and app state.
 //! All real work happens in `underglow-core`; this file only wires it to the window.
 
+mod discord_status;
 mod match_stats;
 mod pad;
 mod protocol;
@@ -58,6 +59,8 @@ pub struct Settings {
     pub input_overlay: bool,
     /// "top-left", "top-right", "bottom-left" or "bottom-right".
     pub overlay_corner: String,
+    /// Show the match as your Discord status.
+    pub discord_status: bool,
     /// Own sound per moment, by imported sound id.
     pub cue_sounds: match_stats::CueSounds,
 }
@@ -73,6 +76,7 @@ impl Default for Settings {
             match_stats: true,
             overlay: false,
             input_overlay: false,
+            discord_status: false,
             overlay_corner: "top-right".into(),
             cue_sounds: Default::default(),
         }
@@ -201,6 +205,8 @@ struct StateDto {
     epic_noeac: bool,
     modified_files: usize,
     bakkes: bakkes::BakkesStatus,
+    /// False while Underglow has no Discord application to show a status with.
+    discord_available: bool,
 }
 
 #[tauri::command]
@@ -216,6 +222,7 @@ async fn get_state(app: AppHandle) -> Result<StateDto, String> {
             epic_noeac: launch::epic_noeac_set(),
             modified_files: modified,
             bakkes: bakkes::status(d.settings.bakkes_exe.as_deref()),
+            discord_available: discord_status::available(),
             install: d.install,
             setup: d.setup,
             settings: d.settings,
@@ -979,6 +986,8 @@ pub fn run() {
             std::thread::spawn(move || match_stats::watch(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || pad::watch(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || discord_status::watch(handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -178,6 +178,15 @@ export function StatsPage() {
             title="Read match data"
             detail="Rocket League shares the score and stats of your match on your own PC. Underglow only reads it and changes nothing in the game."
           />
+          {st.discordAvailable && (
+            <Toggle
+              checked={s.discordStatus}
+              onChange={(v) => void save({ discordStatus: v })}
+              disabled={!s.matchStats}
+              title="Show the match as your Discord status"
+              detail="Friends see the playlist, arena, score and your session record. Needs the Discord app running on this PC."
+            />
+          )}
           {feedOff && (
             <Notice>
               Your Rocket League has match data switched off. <button className="link" onClick={() => void enableFeed()}>Switch it on</button>, then start the game.

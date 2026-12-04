@@ -76,12 +76,13 @@ const state = (): AppStateDto => ({
     exe: "",
   },
   setup,
-  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, restoreAfterGame: false, matchStats: true, overlay: true, inputOverlay: true, overlayCorner: "top-right", cueSounds: { myGoal: "a1" } },
+  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, restoreAfterGame: false, matchStats: true, overlay: true, inputOverlay: true, discordStatus: false, overlayCorner: "top-right", cueSounds: { myGoal: "a1" } },
   activePreset: null,
   gameRunning: false,
   epicRunning: false,
   epicNoeac: false,
   modifiedFiles: 6,
+  discordAvailable: true,
   bakkes: { installed: true, dataRoot: "C:\\Users\\you\\AppData\\Roaming\\bakkesmod\\bakkesmod", injector: "C:\\Program Files\\BakkesMod\\BakkesMod.exe", running: false },
 });
 
