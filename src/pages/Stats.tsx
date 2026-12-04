@@ -194,9 +194,16 @@ export function StatsPage() {
             title="Show session over the game"
             detail="A small box with wins, losses and your goals while Rocket League runs. Clicks go through it. It shows when the game runs in borderless or windowed mode."
           />
+          <Toggle
+            checked={s.inputOverlay}
+            onChange={(v) => void save({ inputOverlay: v })}
+            disabled={!s.matchStats}
+            title="Show controller input"
+            detail="Sticks, triggers and buttons of your controller in the same box. Works with Xbox controllers and controllers set up through Steam or DS4Windows. Keyboards are not shown."
+          />
           <div className="segmented corners" role="group" aria-label="Overlay corner">
             {CORNERS.map((c) => (
-              <button key={c.id} aria-pressed={s.overlayCorner === c.id} disabled={!s.overlay || !s.matchStats} onClick={() => void save({ overlayCorner: c.id })}>
+              <button key={c.id} aria-pressed={s.overlayCorner === c.id} disabled={!(s.overlay || s.inputOverlay) || !s.matchStats} onClick={() => void save({ overlayCorner: c.id })}>
                 {c.label}
               </button>
             ))}

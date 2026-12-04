@@ -2,6 +2,7 @@
 //! All real work happens in `underglow-core`; this file only wires it to the window.
 
 mod match_stats;
+mod pad;
 mod protocol;
 
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,8 @@ pub struct Settings {
     pub match_stats: bool,
     /// Small always-on-top box with the session while a match runs.
     pub overlay: bool,
+    /// Controller sticks, triggers and buttons in the overlay.
+    pub input_overlay: bool,
     /// "top-left", "top-right", "bottom-left" or "bottom-right".
     pub overlay_corner: String,
     /// Own sound per moment, by imported sound id.
@@ -69,6 +72,7 @@ impl Default for Settings {
             restore_after_game: false,
             match_stats: true,
             overlay: false,
+            input_overlay: false,
             overlay_corner: "top-right".into(),
             cue_sounds: Default::default(),
         }
@@ -973,6 +977,8 @@ pub fn run() {
             std::thread::spawn(move || watch_game(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || match_stats::watch(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || pad::watch(handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

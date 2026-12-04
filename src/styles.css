@@ -651,3 +651,22 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .ov-row { display: flex; gap: 12px; color: var(--muted); font-size: 12px; }
 .ov-goal { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
 .ov-goal b { color: var(--text); }
+.ov-stack { display: flex; flex-direction: column; gap: 8px; }
+.ov-pad { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; height: 108px; }
+.ov-pad-none { height: 108px; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+.ov-stick { position: relative; width: 48px; height: 48px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.04); flex: none; }
+.ov-stick.on { border-color: var(--text); }
+.ov-stick i { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--text); }
+.ov-trigger { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--muted); font-weight: 600; }
+.ov-trigger-bar { position: relative; width: 10px; height: 56px; border-radius: 5px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.ov-trigger-bar i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--text); }
+.ov-bumpers { display: flex; flex-direction: column; gap: 6px; }
+.ov-bumpers span, .ov-face span { font-size: 10px; font-weight: 700; color: var(--muted); border: 1px solid rgba(255, 255, 255, 0.16); text-align: center; }
+.ov-bumpers span { padding: 3px 8px; border-radius: 6px; }
+.ov-face { position: relative; width: 62px; height: 62px; flex: none; }
+.ov-face span { position: absolute; width: 22px; height: 22px; line-height: 20px; border-radius: 50%; }
+.ov-face .top { left: 20px; top: 0; }
+.ov-face .bottom { left: 20px; bottom: 0; }
+.ov-face .left { left: 0; top: 20px; }
+.ov-face .right { right: 0; top: 20px; }
+.ov-bumpers span.on, .ov-face span.on { background: var(--text); color: var(--bg); border-color: var(--text); }

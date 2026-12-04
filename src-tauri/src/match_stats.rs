@@ -54,11 +54,14 @@ impl Hub {
         }
     }
 
-    fn feed(&self) -> Snapshot {
+    fn feed(&self, app: &AppHandle) -> Snapshot {
+        let settings = app.state::<AppState>().settings();
         Snapshot {
             connected: self.connected.load(Ordering::Relaxed),
             live: self.tracker.lock().ok().and_then(|t| t.live()),
             session: self.session(),
+            show_session: settings.overlay,
+            show_pad: settings.input_overlay,
         }
     }
 }
@@ -70,6 +73,9 @@ pub struct Snapshot {
     connected: bool,
     live: Option<Live>,
     session: Session,
+    /// Which parts the overlay draws.
+    show_session: bool,
+    show_pad: bool,
 }
 
 fn feed_ini(app: &AppHandle) -> Option<PathBuf> {
@@ -112,7 +118,7 @@ fn set_connected(app: &AppHandle, on: bool) {
 }
 
 fn publish(app: &AppHandle) {
-    let _ = app.emit("stats", app.state::<Hub>().feed());
+    let _ = app.emit("stats", app.state::<Hub>().feed(app));
 }
 
 fn read_until_closed(app: &AppHandle, mut stream: TcpStream) {
@@ -191,7 +197,9 @@ fn play_wav(_file: &std::path::Path) -> Result<(), String> {
 
 // ── Overlay window ──────────────────────────────────────────────────────────
 
-const OVERLAY_SIZE: (f64, f64) = (280.0, 132.0);
+const OVERLAY_WIDTH: f64 = 280.0;
+const SESSION_HEIGHT: f64 = 106.0;
+const PAD_HEIGHT: f64 = 116.0;
 const MARGIN: f64 = 24.0;
 
 /// Shows the overlay while the game's feed is connected and the player wants it, hides it
@@ -199,7 +207,9 @@ const MARGIN: f64 = 24.0;
 pub fn sync_overlay(app: AppHandle) {
     std::thread::spawn(move || {
         let settings = app.state::<AppState>().settings();
-        let show = settings.overlay && settings.match_stats && app.state::<Hub>().connected.load(Ordering::Relaxed);
+        let show = (settings.overlay || settings.input_overlay) && settings.match_stats && app.state::<Hub>().connected.load(Ordering::Relaxed);
+        let height = if settings.overlay { SESSION_HEIGHT } else { 0.0 } + if settings.input_overlay { PAD_HEIGHT } else { 0.0 };
+        publish(&app);
         let existing = app.get_webview_window(OVERLAY);
         if !show {
             if let Some(w) = existing {
@@ -212,7 +222,7 @@ pub fn sync_overlay(app: AppHandle) {
             None => {
                 let built = WebviewWindowBuilder::new(&app, OVERLAY, WebviewUrl::App("index.html".into()))
                     .title("Underglow overlay")
-                    .inner_size(OVERLAY_SIZE.0, OVERLAY_SIZE.1)
+                    .inner_size(OVERLAY_WIDTH, height)
                     .decorations(false)
                     .transparent(true)
                     .shadow(false)
@@ -229,14 +239,15 @@ pub fn sync_overlay(app: AppHandle) {
             }
         };
         let _ = window.set_ignore_cursor_events(true);
+        let _ = window.set_size(tauri::LogicalSize::new(OVERLAY_WIDTH, height));
         if let Ok(Some(monitor)) = window.primary_monitor() {
             let scale = monitor.scale_factor();
             let size = monitor.size().to_logical::<f64>(scale);
             let origin = monitor.position().to_logical::<f64>(scale);
             let right = settings.overlay_corner.ends_with("right");
             let bottom = settings.overlay_corner.starts_with("bottom");
-            let x = if right { size.width - OVERLAY_SIZE.0 - MARGIN } else { MARGIN };
-            let y = if bottom { size.height - OVERLAY_SIZE.1 - MARGIN } else { MARGIN };
+            let x = if right { size.width - OVERLAY_WIDTH - MARGIN } else { MARGIN };
+            let y = if bottom { size.height - height - MARGIN } else { MARGIN };
             let _ = window.set_position(tauri::LogicalPosition::new(origin.x + x, origin.y + y));
         }
     });
@@ -262,7 +273,7 @@ pub async fn stats_info(app: AppHandle) -> Result<StatsInfo, String> {
         let hub = app.state::<Hub>();
         let history = hub.history.lock().map(|h| h.iter().rev().cloned().collect()).unwrap_or_default();
         Ok(StatsInfo {
-            now: hub.feed(),
+            now: hub.feed(app),
             history,
             feed: read_feed(app),
             session_start: hub.session_start.lock().map(|s| *s).unwrap_or(0),
@@ -272,8 +283,8 @@ pub async fn stats_info(app: AppHandle) -> Result<StatsInfo, String> {
 }
 
 #[tauri::command]
-pub fn stats_snapshot(hub: tauri::State<'_, Hub>) -> Snapshot {
-    hub.feed()
+pub fn stats_snapshot(app: AppHandle, hub: tauri::State<'_, Hub>) -> Snapshot {
+    hub.feed(&app)
 }
 
 #[tauri::command]

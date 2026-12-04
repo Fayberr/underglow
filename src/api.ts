@@ -130,6 +130,7 @@ export interface Settings {
   restoreAfterGame: boolean;
   matchStats: boolean;
   overlay: boolean;
+  inputOverlay: boolean;
   overlayCorner: Corner;
   cueSounds: Partial<Record<Cue, string>>;
 }
@@ -195,6 +196,19 @@ export interface StatsSnapshot {
   connected: boolean;
   live: LiveMatch | null;
   session: Session;
+  showSession: boolean;
+  showPad: boolean;
+}
+
+/** Controller state: sticks -1..1 (up positive), triggers 0..1, XInput button bits. */
+export interface Pad {
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  lt: number;
+  rt: number;
+  buttons: number;
 }
 
 export interface StatsInfo extends StatsSnapshot {

@@ -24,4 +24,4 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 underglow-core = { path = "../crates/underglow-core" }
 
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["playsoundapi"] }
+winapi = { version = "0.3", features = ["playsoundapi", "libloaderapi"] }

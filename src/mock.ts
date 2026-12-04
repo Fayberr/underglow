@@ -76,7 +76,7 @@ const state = (): AppStateDto => ({
     exe: "",
   },
   setup,
-  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, restoreAfterGame: false, matchStats: true, overlay: true, overlayCorner: "top-right", cueSounds: { myGoal: "a1" } },
+  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, restoreAfterGame: false, matchStats: true, overlay: true, inputOverlay: true, overlayCorner: "top-right", cueSounds: { myGoal: "a1" } },
   activePreset: null,
   gameRunning: false,
   epicRunning: false,
@@ -210,6 +210,8 @@ function mockStats() {
   });
   return {
     connected: true,
+    showSession: true,
+    showPad: true,
     live: {
       arena: "Futura Garden (Night)", timeSeconds: 154, overtime: false, replay: false, myTeam: 0,
       teams: [{ score: 2, color: "#1873FF" }, { score: 1, color: "#C26418" }],
