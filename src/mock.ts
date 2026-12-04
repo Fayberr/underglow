@@ -82,7 +82,7 @@ const state = (): AppStateDto => ({
   epicRunning: false,
   epicNoeac: false,
   modifiedFiles: 6,
-  discordBuiltIn: false,
+  discordBuiltIn: true,
   bakkes: { installed: true, dataRoot: "C:\\Users\\you\\AppData\\Roaming\\bakkesmod\\bakkesmod", injector: "C:\\Program Files\\BakkesMod\\BakkesMod.exe", running: false },
 });
 

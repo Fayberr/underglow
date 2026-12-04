@@ -4,9 +4,9 @@
 use crate::stats::{Live, Session};
 use serde_json::{json, Value};
 
-/// Discord application that names the status. Empty until one is registered for Underglow;
-/// until then the player pastes the ID of an application they made themselves.
-pub const APP_ID: &str = "";
+/// Underglow's Discord application, which names the status. The ID is public (not a secret).
+/// Left empty (forks), the Stats page asks the player for the ID of an application of their own.
+pub const APP_ID: &str = "1578506442758164631";
 
 /// Discord application IDs are 17 to 20 digits.
 pub fn valid_app_id(id: &str) -> bool {
@@ -113,7 +113,8 @@ mod tests {
         assert_eq!(app_id(" 1290556999087554570 ").as_deref(), Some("1290556999087554570"));
         assert!(!valid_app_id("12905569990875545a0"));
         assert!(!valid_app_id("1234"));
-        assert_eq!(app_id(""), app_id("not an id"));
+        assert_eq!(app_id("").as_deref(), Some(APP_ID));
+        assert_eq!(app_id("not an id").as_deref(), Some(APP_ID));
     }
 
     #[test]
