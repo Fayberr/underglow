@@ -265,7 +265,9 @@ export function CarPreview({ car, image, finish, glow }: { car: string; image: s
     <div className="stage stage-3d" ref={host} style={{ ["--rc" as string]: glow }}>
       {state === "nomodel" && image && <img src={image} alt="" />}
       {state !== "ok" && (
-        <span className="stage-note">{state === "loading" ? `Loading the ${car}` : `No 3D model for the ${car}, showing the flat image`}</span>
+        <span className="stage-note">
+          {state === "loading" ? `Loading the ${car}` : image ? `No 3D model for the ${car}, showing the flat image` : `No 3D model for the ${car}`}
+        </span>
       )}
       {state === "ok" && <span className="stage-note">Drag to turn</span>}
     </div>
