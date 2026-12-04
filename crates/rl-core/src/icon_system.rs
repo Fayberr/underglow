@@ -911,7 +911,12 @@ pub fn clear_black_backdrop(im: &mut RgbaImage) {
             }
         }
     }
-    if dark * 10 < edge * 9 {
+    // Glow often reaches the edge, so 60% black edge is enough, as long as the corners are black too.
+    let corner_dark = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)].iter().all(|&(x, y)| {
+        let p = im.get_pixel(x, y);
+        p[0].max(p[1]).max(p[2]) < 12
+    });
+    if !corner_dark || dark * 10 < edge * 6 {
         return;
     }
     for p in im.pixels_mut() {
