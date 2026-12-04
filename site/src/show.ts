@@ -9,7 +9,7 @@ import presetsShot from "./img/presets-2560.webp";
 import presetsSmall from "./img/presets-1280.webp";
 import statsShot from "./img/stats-2560.webp";
 import statsSmall from "./img/stats-1280.webp";
-import type { Stage } from "./scene/stage";
+import type { Box, Stage } from "./scene/stage";
 import { snapScroll } from "./snap";
 
 const root = document.documentElement;
@@ -91,15 +91,34 @@ export async function startShow() {
   /* Scroll position to camera position: a step holds while its text is pinned, then hands over to the next. */
   const show = canvas.closest<HTMLElement>("[data-show]")!;
   const texts = steps.map((s) => s.querySelector<HTMLElement>(".step-in"));
-  let tops: number[] = [], holds: number[] = [];
+  const slots = steps.map((s) => s.querySelector<HTMLElement>("[data-slot]"));
+  let tops: number[] = [], holds: number[] = [], boxes: (Box | undefined)[] = [];
+  let snap: ReturnType<typeof snapScroll> | undefined;
+  /** The checkpoint the page rests on, and the page size that was true for. */
+  let resting = -1, measured = "";
+  const size = () => `${show.offsetWidth}x${show.offsetHeight}`;
   const measure = () => {
     const top = show.getBoundingClientRect().top + scrollY;
     tops = steps.map((s) => s.getBoundingClientRect().top + scrollY - top);
     holds = steps.map((s) => Math.max(0, s.offsetHeight - innerHeight));
+    /* Positions inside the pinned text layer are screen positions once the step rests. */
+    boxes = slots.map((slot, i) => {
+      const inner = texts[i];
+      return slot && inner ? { x: inner.offsetLeft + slot.offsetLeft, y: slot.offsetTop, w: slot.offsetWidth, h: slot.offsetHeight } : undefined;
+    });
+    stage?.setBoxes(boxes);
+    /* After a resize or zoom the same scroll position is somewhere between two windows: stay on the one being looked at. */
+    if (measured && size() !== measured && resting >= 0) {
+      snap?.cancel();
+      scrollTo({ top: show.offsetTop + tops[resting], behavior: "instant" });
+    }
+    measured = size();
     follow();
   };
   const follow = () => {
     const y = scrollY - show.offsetTop;
+    /* While the size is changing the old checkpoints say nothing, so the last one stands. */
+    if (size() === measured) resting = tops.findIndex((t) => Math.abs(y - t) <= 2);
     let p = 0;
     for (let i = 0; i < steps.length; i++) {
       if (y < tops[i]) break;
@@ -116,15 +135,23 @@ export async function startShow() {
     stage?.setProgress(p);
     const at = steps[Math.round(p)];
     setGlow(at?.dataset.color ?? picked);
-    canvas.parentElement?.classList.toggle("clear", !small && !!at?.dataset.color);
+    /* Beside the text the floor stays bright; under a picture the text needs the shade. */
+    const n = Math.round(p), box = boxes[n], text = at?.querySelector<HTMLElement>(".panel");
+    const under = !!box && !!text && box.y + box.h <= text.offsetTop;
+    const hall = canvas.parentElement;
+    hall?.classList.toggle("clear", !!text && !under && !!at?.dataset.color);
+    hall?.classList.toggle("under", under);
+    if (under) hall?.style.setProperty("--under", `${box.y + box.h - 12}px`);
     if (still) stage?.redraw();
   };
   addEventListener("scroll", follow, { passive: true });
-  new ResizeObserver(measure).observe(show);
+  const resized = new ResizeObserver(measure);
+  /* The texts too: their size moves the room that is left, also when only a font arrives. */
+  for (const el of [show, ...show.querySelectorAll(".panel, .play-text, .hero-bar, .dock")]) resized.observe(el);
   measure();
   /* Every step is a checkpoint, and so is the start of the normal page below. */
   if (!still)
-    snapScroll(() => [
+    snap = snapScroll(() => [
       ...tops.map((t, i) => ({ y: Math.round(show.offsetTop + t), hold: holds[i] })),
       { y: Math.round(show.offsetTop + show.offsetHeight), hold: Infinity },
     ]);

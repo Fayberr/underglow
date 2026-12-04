@@ -267,7 +267,8 @@ figure {
   display: none;
 }
 .step-in {
-  width: min(100% - 112px, 1520px);
+  --edge: 56px;
+  width: min(100% - 2 * var(--edge), 1520px);
   margin: 0 auto;
 }
 .panel {
@@ -313,12 +314,20 @@ figure {
   font-size: calc((min(100vw, 1632px) - 112px) / 7.1);
   margin-bottom: 40px;
 }
-.demo {
+.demo,
+.slot {
   display: none;
 }
 
 @media (scripting: enabled) {
   html:not(.no-gl) {
+    /* Where the floating bar ends. Nothing of the hall's content goes above this. */
+    --nav: 66px;
+    /* An empty box that says where the 3D picture goes; the camera frames it into exactly this space. */
+    .slot {
+      display: block;
+      pointer-events: none;
+    }
     .show-rail {
       display: block;
       position: absolute;
@@ -379,8 +388,15 @@ figure {
       pointer-events: none;
     }
     .hero .step-in {
-      align-items: flex-end;
-      padding-bottom: 40px;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: stretch;
+      padding: var(--nav) 0 40px;
+    }
+    :is(.hero, .play) .slot {
+      flex: 1 1 0;
+      min-height: 0;
+      align-self: stretch;
     }
     .hero-bar {
       width: 100%;
@@ -400,15 +416,32 @@ figure {
     .demo {
       display: flex;
     }
-    .panel {
-      width: 30%;
-      min-width: 330px;
+    /* The five app windows: text left, window right, both in one box that grows with the screen
+       and stays together on very wide ones. */
+    .app .step-in {
+      --panel: clamp(250px, 29%, 640px);
+      width: min(100% - 2 * var(--edge), max(168svh, 860px));
+    }
+    .app .panel {
+      flex: none;
+      width: var(--panel);
+      max-width: none;
+    }
+    .app .title {
+      font-size: clamp(30px, min(3.5vw, 6.8svh), 92px);
+    }
+    .app .panel p {
+      font-size: clamp(17px, min(1vw, 1.9svh), 25px);
+    }
+    .app .slot {
+      position: absolute;
+      inset: calc(var(--nav) + 18px) 0 max(24px, 9svh) calc(var(--panel) + max(24px, 3%));
     }
     .play .step-in {
       flex-direction: column;
       justify-content: flex-end;
       gap: 26px;
-      padding-bottom: 44px;
+      padding: var(--nav) 0 44px;
     }
     .play-text {
       text-align: center;
@@ -785,7 +818,7 @@ figure {
 
 @media (max-width: 1080px) {
   .step-in {
-    width: calc(100% - 64px);
+    --edge: 32px;
   }
   .hero-bar {
     gap: 32px;
@@ -825,7 +858,7 @@ figure {
     display: none;
   }
   .step-in {
-    width: calc(100% - 40px);
+    --edge: 20px;
   }
   .panel p,
   .play-text p {
@@ -851,6 +884,7 @@ figure {
     padding: 0 16px;
   }
   .picker {
+    flex-wrap: wrap;
     gap: 10px;
   }
   .swatches {
@@ -899,26 +933,155 @@ figure {
   }
   @media (scripting: enabled) {
     html:not(.no-gl) {
-      .step-in {
-        align-items: flex-end;
-        padding-bottom: 64px;
-      }
       .hero .step-in {
         padding-bottom: 22px;
       }
       .play .step-in {
-        align-items: center;
         padding-bottom: 22px;
         gap: 18px;
       }
-      .panel {
-        width: 100%;
-        min-width: 0;
-        gap: 12px;
-      }
-      .show-stage::after {
-        height: 56%;
-      }
+    }
+  }
+}
+
+/* Tall and squarish screens: the picture on top, its text under it. */
+@media (scripting: enabled) and (max-aspect-ratio: 13/10) {
+  html:not(.no-gl) {
+    .app .step-in {
+      width: 100%;
+      flex-direction: column;
+      justify-content: center;
+      gap: clamp(18px, 3svh, 44px);
+      padding: var(--nav) 0 24px;
+    }
+    .app .slot {
+      position: static;
+      flex: 0 1 auto;
+      width: calc(100% - 28px);
+      height: min(66vw, 54svh);
+      min-height: 0;
+    }
+    .app .panel {
+      width: min(100% - 40px, 760px);
+      justify-items: center;
+      text-align: center;
+      gap: 14px;
+    }
+    .app .title {
+      font-size: clamp(34px, min(6vw, 5svh), 68px);
+    }
+    .app .panel p {
+      max-width: 34em;
+      font-size: clamp(16.5px, min(2.2vw, 1.8svh), 24px);
+    }
+    .show-stage::after {
+      height: 56%;
+    }
+    /* Under a picture, the shade starts where the picture ends. */
+    .show-stage.under::after {
+      height: calc(100% - var(--under));
+    }
+  }
+}
+@media (max-width: 560px) {
+  html:not(.no-gl) .app .panel {
+    justify-items: start;
+    text-align: left;
+  }
+}
+
+/* Small upright phones: the name keeps its room, so the text under it gets short. */
+@media (scripting: enabled) and (max-width: 760px) and (max-height: 640px) and (max-aspect-ratio: 13/10) {
+  html:not(.no-gl) {
+    .hero .step-in {
+      padding-bottom: 14px;
+    }
+    .hero-bar,
+    .hero-side {
+      gap: 12px;
+    }
+    .hero .lede {
+      font-size: 14.5px;
+    }
+    .hero .fine {
+      display: none;
+    }
+    .hero .btn.big {
+      height: 42px;
+    }
+  }
+}
+
+/* Very low windows, such as a phone on its side. */
+@media (scripting: enabled) and (max-height: 520px) {
+  html:not(.no-gl) {
+    .hero .step-in {
+      padding-bottom: 14px;
+    }
+    .hero .lede {
+      font-size: 14px;
+    }
+    .hero .fine {
+      display: none;
+    }
+    .app .panel {
+      gap: 10px;
+    }
+    .app .panel p {
+      font-size: 14.5px;
+    }
+    .play .step-in {
+      gap: 10px;
+      padding-bottom: 14px;
+    }
+    .play .title {
+      font-size: 28px;
+    }
+    .play-text {
+      gap: 6px;
+    }
+    .play-text p {
+      font-size: 13.5px;
+      max-width: 52em;
+    }
+  }
+}
+/* On its side there is width to spare: buttons beside the text, and the app's bar stays one row. */
+@media (scripting: enabled) and (max-height: 520px) and (min-width: 560px) and (min-aspect-ratio: 13/10) {
+  html:not(.no-gl) {
+    .hero-bar {
+      flex-direction: row;
+      align-items: flex-end;
+      gap: 24px;
+    }
+    .hero-side {
+      width: auto;
+      justify-items: end;
+      gap: 12px;
+    }
+    .hero-actions {
+      width: auto;
+      flex-wrap: nowrap;
+    }
+    .hero-actions .btn.big {
+      flex: none;
+      height: 40px;
+      padding: 0 16px;
+      font-size: 14px;
+    }
+    .dock {
+      flex-wrap: nowrap;
+      border-radius: 999px;
+      padding: 5px 5px 5px 14px;
+    }
+    .dock-status {
+      width: auto;
+      min-width: 0;
+      justify-content: flex-start;
+      padding: 0 8px 0 0;
+    }
+    .dock .btn {
+      flex: none;
     }
   }
 }

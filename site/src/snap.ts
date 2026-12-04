@@ -127,4 +127,6 @@ export function snapScroll(getStops: () => Stop[]) {
   };
   addEventListener("touchend", lift, { passive: true });
   addEventListener("touchcancel", lift, { passive: true });
+
+  return { cancel };
 }

@@ -214,12 +214,18 @@ export interface StageOptions {
 }
 export type Stage = ReturnType<typeof createStage>;
 
+/** A part of the screen in CSS pixels. */
+export interface Box { x: number; y: number; w: number; h: number }
+/** Camera place and target, plus how far the picture is shifted right (ox) and up (oy), as parts of the screen. */
+interface Pose { p: number[]; t: number[]; ox: number; oy: number }
+
 export function createStage(canvas: HTMLCanvasElement, opts: StageOptions) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.setClearColor(0x0c0c0e, 1);
   canvas.addEventListener("webglcontextlost", opts.onLost);
-  let dpr = Math.min(window.devicePixelRatio || 1, opts.small ? 1.6 : 1.75);
+  const sharpest = () => Math.min(window.devicePixelRatio || 1, opts.small ? 1.6 : 1.75);
+  let ratio = window.devicePixelRatio, dpr = sharpest();
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 90);
@@ -253,32 +259,107 @@ export function createStage(canvas: HTMLCanvasElement, opts: StageOptions) {
   let px = 0, py = 0, sx = 0, sy = 0, lightX = 0.5, waveAge = 99, setupOn = true;
   const wave = floor.u.uWave.value as THREE.Vector4;
 
-  /** Where the camera stands and looks for a step: 0 wordmark, 1 to 5 windows, 6 all of them. */
-  function pose(i: number) {
+  /* Where the camera stands and looks for each step: 0 wordmark, 1 to 5 windows, 6 all of them. The page says
+     for each step how much room its picture has (boxes), so no screen size can push a picture under the text. */
+  let boxes: (Box | undefined)[] = [], poses: Pose[] = [], wordScale = 1;
+  const probe = new THREE.PerspectiveCamera(FOV, 1, 0.1, 90);
+
+  /** The corners of each app window and the ends of its light bar. */
+  const corners = windows.map((win) => {
+    win.group.updateMatrixWorld(true);
+    return [[PW / 2, LIFT + PH], [PW / 2, LIFT], [PW * 0.42, LIFT - 0.18]]
+      .flatMap(([x, y]) => [new THREE.Vector3(-x, y, 0), new THREE.Vector3(x, y, 0)])
+      .map((v) => v.applyMatrix4(win.group.matrixWorld));
+  });
+
+  /** Where points land on the screen for a pose, before its shift. */
+  function extent(pose: Pose, points: THREE.Vector3[]) {
+    probe.aspect = w / h;
+    probe.updateProjectionMatrix();
+    probe.position.set(pose.p[0], pose.p[1], pose.p[2]);
+    probe.lookAt(pose.t[0], pose.t[1], pose.t[2]);
+    probe.updateMatrixWorld(true);
+    const box = new THREE.Box2();
+    const v = new THREE.Vector3(), at = new THREE.Vector2();
+    for (const point of points) {
+      v.copy(point).project(probe);
+      box.expandByPoint(at.set(((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h));
+    }
+    return box;
+  }
+  /** The same view from k times as far away. */
+  const away = (pose: Pose, k: number): Pose => ({ ...pose, p: [mix(pose.t[0], pose.p[0], k), pose.p[1], mix(pose.t[2], pose.p[2], k)] });
+
+  /** As large as the box allows, in the middle of it. */
+  function fill(pose: Pose, points: THREE.Vector3[], box: Box): Pose {
+    let at = pose, e = extent(at, points);
+    for (let n = 0; n < 6; n++) {
+      at = away(at, Math.max((e.max.x - e.min.x) / box.w, (e.max.y - e.min.y) / box.h));
+      e = extent(at, points);
+    }
+    return { ...at, ox: (box.x + box.w / 2 - (e.min.x + e.max.x) / 2) / w, oy: ((e.min.y + e.max.y) / 2 - box.y - box.h / 2) / h };
+  }
+
+  /** The pose as designed, unless it would run out of its box: then smaller and higher, no more than needed.
+     On a tall screen the picture also comes down, so it does not float far above its text. */
+  function keepClear(pose: Pose, points: THREE.Vector3[], box: Box | undefined): Pose {
+    if (!box || box.h < 40) return pose;
+    let at = pose, e = extent(at, points);
+    for (let n = 0; n < 6 && (e.max.y - e.min.y) / box.h > 1.001; n++) {
+      at = away(at, (e.max.y - e.min.y) / box.h);
+      e = extent(at, points);
+    }
+    const top = e.min.y - at.oy * h, bottom = e.max.y - at.oy * h;
+    let lift = bottom > box.y + box.h ? bottom - box.y - box.h : Math.min(0, top - box.y);
+    if (h > w) {
+      // Picture and reflection together, in the middle of the room.
+      const both = extent(at, [...points, ...points.map((p) => new THREE.Vector3(p.x, -p.y, p.z))]);
+      const middle = (both.min.y + both.max.y) / 2 - at.oy * h - box.y - box.h / 2;
+      lift = Math.max(bottom - box.y - box.h, Math.min(lift, middle));
+    }
+    return { ...at, oy: at.oy + lift / h };
+  }
+
+  function layout() {
     const aspect = w / h;
     const wide = smooth(0.95, 1.35, aspect);
-    if (i === 0) {
-      const d = mix(11.5, 15, wide);
-      return { p: [0, 2.9, WORD_Z + d], t: [0, 1.1, WORD_Z], ox: 0, oy: mix(0.33, 0.1, wide) };
-    }
-    if (i > COUNT) {
-      const d = Math.max(25, mix(11.5, 33, wide) / (TALL * aspect));
-      return { p: [0, 3.3, d - 9], t: [0, 1.7, -9], ox: 0, oy: mix(0.23, 0.12, wide) };
-    }
-    const a = windows[i - 1].a;
-    const d = Math.max(mix(8, 10.9, wide), (PW * mix(1.1, 1.62, wide)) / (TALL * aspect));
-    const turn = a + 0.2 * wide; // a little from the side, so the window has depth
-    const x = windows[i - 1].x - Math.sin(turn) * d, z = windows[i - 1].z + Math.cos(turn) * d;
-    return { p: [x, 2.2, z], t: [windows[i - 1].x, LIFT + PH / 2 - 0.12, windows[i - 1].z], ox: 0.185 * wide, oy: mix(0.2, 0, wide) };
+
+    const near = mix(11.5, 15, wide);
+    wordScale = Math.min(1.95, (near * TALL * aspect * 0.9) / WORD_WIDTH);
+    word.group.scale.setScalar(wordScale);
+    word.group.position.y = 0.3 + 0.2 * wordScale;
+    word.group.updateMatrixWorld(true);
+    const { min, max } = new THREE.Box3().setFromObject(word.group);
+    const letters = [min.x, max.x].flatMap((x) => [min.y, max.y].map((y) => new THREE.Vector3(x, y, max.z)));
+    const hero = keepClear({ p: [0, 2.9, WORD_Z + near], t: [0, 1.1, WORD_Z], ox: 0, oy: mix(0.33, 0.1, wide) }, letters, boxes[0]);
+
+    const apps = windows.map((win, n) => {
+      let box = boxes[n + 1];
+      if (!box || box.w < 40 || box.h < 40) box = { x: w * 0.05, y: h * 0.1, w: w * 0.9, h: h * 0.65 };
+      // Beside its text a window is seen a little from the side, so it has depth.
+      const turn = win.a + (box.x > w * 0.15 ? 0.2 : 0);
+      const t = [win.x, LIFT + PH / 2 - 0.12, win.z];
+      return fill({ p: [win.x - Math.sin(turn) * 12, 2.2, win.z + Math.cos(turn) * 12], t, ox: 0, oy: 0 }, corners[n], box);
+    });
+
+    const d = Math.max(25, mix(11.5, 33, wide) / (TALL * aspect));
+    const all = keepClear({ p: [0, 3.3, d - 9], t: [0, 1.7, -9], ox: 0, oy: mix(0.23, 0.12, wide) }, corners.flat(), boxes[COUNT + 1]);
+    poses = [hero, ...apps, all];
   }
 
   function resize() {
     w = canvas.clientWidth || 1;
     h = canvas.clientHeight || 1;
+    // Moving the window to another monitor can change how many real pixels a CSS pixel has.
+    if (window.devicePixelRatio !== ratio) {
+      ratio = window.devicePixelRatio;
+      dpr = sharpest();
+    }
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     dust.u.uPx.value = (h * dpr) / 800;
+    layout();
     if (!running) frame(performance.now(), true);
   }
 
@@ -308,7 +389,7 @@ export function createStage(canvas: HTMLCanvasElement, opts: StageOptions) {
     /* Camera */
     const i = Math.min(COUNT, Math.max(0, Math.floor(shown)));
     const t = smooth(0.04, 0.96, shown - i);
-    const A = pose(i), B = pose(i + 1);
+    const A = poses[i], B = poses[i + 1];
     const at = (a: number[], b: number[], n: number) => mix(a[n], b[n], t);
     const still = opts.still ? 0 : 1;
     camera.position.set(at(A.p, B.p, 0) + sx * 0.4 * still, at(A.p, B.p, 1) - sy * 0.22 * still + Math.sin(time * 0.5) * 0.03 * still, at(A.p, B.p, 2));
@@ -320,10 +401,7 @@ export function createStage(canvas: HTMLCanvasElement, opts: StageOptions) {
 
     /* Wordmark */
     const span = (camera.position.z - WORD_Z) * TALL * (w / h);
-    const home = pose(0).p[2] - WORD_Z;
-    const ws = Math.min(1.95, (home * TALL * (w / h) * 0.9) / WORD_WIDTH);
-    word.group.scale.setScalar(ws);
-    word.group.position.y = 0.3 + 0.2 * ws;
+    const ws = wordScale;
     const gone = 1 - smooth(0.3, 0.62, shown);
     const lit = smooth(0.35, 1.9, age);
     word.group.visible = wordHaze.mesh.visible = gone > 0.002;
@@ -408,6 +486,12 @@ export function createStage(canvas: HTMLCanvasElement, opts: StageOptions) {
     stop() { running = false; cancelAnimationFrame(raf); },
     redraw,
     setProgress(p: number) { progress = p; },
+    /** The room for each step's picture, measured from the page. */
+    setBoxes(next: (Box | undefined)[]) {
+      boxes = next;
+      layout();
+      redraw();
+    },
     setGlow(hex: string) { glowTo.set(hex); redraw(); },
     pointer(x: number, y: number) { px = x; py = y; },
     /** A ring of light from under the pointer. */

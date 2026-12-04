@@ -20,6 +20,11 @@ The top of the page is one 3D scene (`src/scene/stage.ts`, three.js, loaded afte
 below on a wet floor, then the app screenshots as windows with their own lights. `src/show.ts` moves the camera
 with the scroll position and connects the buttons. `src/snap.ts` makes the page rest only on the checkpoints: one
 wheel notch, swipe or key press glides to the next window. `src/scene/word.ts` holds the letter outlines of Archivo.
+
+Screen sizes: the page decides the layout, the camera follows. Each step has an empty `[data-slot]` box that
+`src/style.css` places (text left and picture right on wide screens, picture over text on tall and squarish ones),
+and the stage frames its picture into exactly that box. So change layouts in the CSS only; do not add per-size camera
+numbers.
 Without WebGL or scripting the same content shows as a plain page with images (`html.no-gl`), and with reduced
 motion the camera jumps between still views.
 
