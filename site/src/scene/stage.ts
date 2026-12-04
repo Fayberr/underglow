@@ -128,6 +128,8 @@ function makeWindow() {
         float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.15;
         float w = fwidth(d);
         float a = smoothstep(w, -w, d);
+        // Outside the rounded corners nothing may be drawn, or the square pane still hides the glow behind it.
+        if (a * uLit <= 0.0) discard;
         vec3 shot = texture2D(tShot, vUv).rgb * uReady;
         float up = vUv.y;
         vec3 col = shot * (0.02 + uLit * 0.98);
