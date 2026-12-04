@@ -10,6 +10,7 @@ import presetsSmall from "./img/presets-1280.webp";
 import statsShot from "./img/stats-2560.webp";
 import statsSmall from "./img/stats-1280.webp";
 import type { Stage } from "./scene/stage";
+import { snapScroll } from "./snap";
 
 const root = document.documentElement;
 const $ = <T extends Element>(q: string) => document.querySelector<T>(q);
@@ -121,6 +122,12 @@ export async function startShow() {
   addEventListener("scroll", follow, { passive: true });
   new ResizeObserver(measure).observe(show);
   measure();
+  /* Every step is a checkpoint, and so is the start of the normal page below. */
+  if (!still)
+    snapScroll(() => [
+      ...tops.map((t, i) => ({ y: Math.round(show.offsetTop + t), hold: holds[i] })),
+      { y: Math.round(show.offsetTop + show.offsetHeight), hold: Infinity },
+    ]);
 
   if (matchMedia("(hover: hover)").matches)
     addEventListener("pointermove", (e) => stage?.pointer((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1), { passive: true });

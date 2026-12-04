@@ -357,13 +357,12 @@ figure {
     }
     .step {
       position: relative;
-      scroll-margin-top: -110px;
-      min-height: 165vh;
+      /* Links land exactly on the checkpoint: takes back the scroll padding of the page. */
+      scroll-margin-top: -96px;
+      min-height: 100vh;
+      min-height: 100svh;
       padding: 0;
       pointer-events: none;
-    }
-    .step.hero {
-      min-height: 112vh;
     }
     .step-in {
       position: sticky;
