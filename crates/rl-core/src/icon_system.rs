@@ -422,6 +422,55 @@ fn extract_tfc_mip(uncomp: &[u8], cooked_dir: &Path) -> Option<RgbaImage> {
 }
 
 pub fn extract_texture_from_upk(upk_path: &Path, cooked_dir: Option<&Path>) -> Option<RgbaImage> {
+    extract_thumbnail_from_upk(upk_path, cooked_dir, None)
+}
+
+/// Ranks a `Texture2D` export as an item picture (lower is better, `None` = never use).
+///
+/// Item thumbnail packages often hold several pictures: the shop picture (`<Asset>_Thumbnail` or
+/// `<Asset>_TThumbnail`), a `ColorMaskBackground` render, an empty `PaintedThumbnail` the game fills at
+/// runtime, and a `Product_Thumbnail_ColorMask` that only tells the game where to paint. Some also hold
+/// pictures of other items (`Body_Octane_Dev_TThumbnail` next to `Body_Octane_TThumbnail`).
+fn thumbnail_rank(obj: &str, full: &str, asset_hint: Option<&str>) -> Option<u8> {
+    if obj.ends_with("_n")
+        || obj.contains("normal")
+        || obj.contains("curvature")
+        || obj.contains("blackalpha")
+        || obj.contains("fxmask")
+        || obj.contains("gradmask")
+        || obj.contains("paintedthumbnail")
+    {
+        return None;
+    }
+    let is_thumb = full.contains("thumb") || full.contains("icon");
+    let is_mask = obj.contains("mask");
+    if let Some(hint) = asset_hint.filter(|h| !h.is_empty()) {
+        if obj == format!("{hint}_thumbnail") || obj == format!("{hint}_tthumbnail") || obj == format!("{hint}_t") {
+            return Some(0);
+        }
+        if is_thumb && !is_mask && obj.starts_with(hint) {
+            return Some(1);
+        }
+    }
+    Some(if is_thumb && !is_mask {
+        2
+    } else if obj == "colormaskbackground" {
+        3
+    } else if !is_mask && !full.contains("chassis") {
+        4
+    } else {
+        5
+    })
+}
+
+/// True when a decoded picture has nothing to show (fully transparent or fully black).
+fn is_blank(im: &RgbaImage) -> bool {
+    im.pixels().all(|p| p[3] == 0 || (p[0] | p[1] | p[2]) == 0)
+}
+
+/// Like [`extract_texture_from_upk`], but `asset_hint` (the item's asset name, for example
+/// `wheel_anouvea`, lowercase) picks that item's own picture when the package holds several.
+pub fn extract_thumbnail_from_upk(upk_path: &Path, cooked_dir: Option<&Path>, asset_hint: Option<&str>) -> Option<RgbaImage> {
     let eff_cooked = cooked_dir.or_else(|| upk_path.parent());
     if let Ok((upk, _)) = unpack_upk_from_disk(upk_path) {
         let mut cands: Vec<(u8, usize)> = upk
@@ -432,47 +481,30 @@ pub fn extract_texture_from_upk(upk_path: &Path, cooked_dir: Option<&Path>) -> O
                 if upk.export_class_name(exp) != "Texture2D" {
                     return None;
                 }
-                let nm = upk.full_export_path(idx + 1).to_ascii_lowercase();
+                let full = upk.full_export_path(idx + 1).to_ascii_lowercase();
                 let obj = upk.resolve_name(exp.object_name).to_ascii_lowercase();
-                if obj.ends_with("_n")
-                    || obj.contains("normal")
-                    || obj.contains("curvature")
-                    || obj.contains("blackalpha")
-                    || obj.contains("fxmask")
-                    || obj.contains("gradmask")
-                {
-                    return None;
-                }
-                let prio = if nm.contains("thumb") || nm.contains("icon") {
-                    0u8
-                } else if !obj.contains("mask") && !nm.contains("chassis") {
-                    1u8
-                } else {
-                    2u8
-                };
-                Some((prio, idx))
+                thumbnail_rank(&obj, &full, asset_hint).map(|r| (r, idx))
             })
             .collect();
         cands.sort_by_key(|&(p, i)| (p, i));
 
-        let mut best_thumb: Option<(u32, RgbaImage)> = None;
-        let mut best_any: Option<(u32, RgbaImage)> = None;
-        for (prio, idx) in cands {
-            if prio > 0 && best_thumb.is_some() {
+        // Best rank wins; within one rank the largest picture, and on a tie the first one.
+        let mut best: Option<(u8, u32, RgbaImage)> = None;
+        for (rank, idx) in cands {
+            if best.as_ref().is_some_and(|(br, _, _)| rank > *br) {
                 break;
             }
             if let Some(im) = crate::custom_studio::decode_texture2d_export(&upk, idx, eff_cooked) {
+                if is_blank(&im) {
+                    continue;
+                }
                 let area = im.width().saturating_mul(im.height());
-                if prio == 0 {
-                    if best_thumb.as_ref().map_or(true, |(ba, _)| area >= *ba) {
-                        best_thumb = Some((area, im));
-                    }
-                } else if best_any.as_ref().map_or(true, |(ba, _)| area >= *ba) {
-                    best_any = Some((area, im));
+                if best.as_ref().map_or(true, |(_, ba, _)| area > *ba) {
+                    best = Some((rank, area, im));
                 }
             }
         }
-        if let Some((_, im)) = best_thumb.or(best_any) {
+        if let Some((_, _, im)) = best {
             return Some(im);
         }
     }
@@ -851,6 +883,51 @@ pub fn composite_icon_with_paint(
     canvas
 }
 
+/// Shop pictures are drawn on solid black. When a picture is fully opaque and its edge is black, turn
+/// the black into see-through so the item sits on the app's own tile instead of a black square.
+/// Dark parts fade with it, and their colour is lifted so they look the same on a dark tile.
+pub fn clear_black_backdrop(im: &mut RgbaImage) {
+    let (w, h) = im.dimensions();
+    if w < 8 || h < 8 || im.pixels().any(|p| p[3] < 250) {
+        return;
+    }
+    let mut edge = 0usize;
+    let mut dark = 0usize;
+    for x in 0..w {
+        for y in [0, h - 1] {
+            edge += 1;
+            let p = im.get_pixel(x, y);
+            if p[0].max(p[1]).max(p[2]) < 12 {
+                dark += 1;
+            }
+        }
+    }
+    for y in 0..h {
+        for x in [0, w - 1] {
+            edge += 1;
+            let p = im.get_pixel(x, y);
+            if p[0].max(p[1]).max(p[2]) < 12 {
+                dark += 1;
+            }
+        }
+    }
+    if dark * 10 < edge * 9 {
+        return;
+    }
+    for p in im.pixels_mut() {
+        let m = p[0].max(p[1]).max(p[2]) as u32;
+        let a = (m * 3).min(255);
+        if a == 0 {
+            *p = Rgba([0, 0, 0, 0]);
+            continue;
+        }
+        for c in 0..3 {
+            p[c] = ((p[c] as u32 * 255 + a / 2) / a).min(255) as u8;
+        }
+        p[3] = a as u8;
+    }
+}
+
 // ── Thread-Safe Icon Cache & Resolver ────────────────────────────────────────
 
 const MAX_MEM_ICONS: usize = 256;
@@ -947,7 +1024,8 @@ impl IconCacheManager {
             .asset_path
             .bytes()
             .fold(5381u64, |acc, b| acc.wrapping_mul(33).wrapping_add(b as u64));
-        format!("{}_{:08x}", safe, h as u32)
+        // `v2`: pictures saved by older builds could be a paint mask or sit on a black square.
+        format!("{}_{:08x}_v2", safe, h as u32)
     }
 
     fn insert_mem_cache(&self, key: String, img: RgbaImage) {
@@ -993,7 +1071,14 @@ impl IconCacheManager {
 
         // 1. Local *_T_SF.upk + .tfc extraction
         if let Some(t_upk) = self.resolve_thumbnail_upk(cooked_dir, &item.asset_package, &item.asset_path) {
-            if let Some(extracted) = extract_texture_from_upk(&t_upk, Some(cooked_dir)) {
+            let hint = item
+                .asset_path
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if let Some(mut extracted) = extract_thumbnail_from_upk(&t_upk, Some(cooked_dir), Some(&hint)) {
+                clear_black_backdrop(&mut extracted);
                 let (nw, nh) = fit_icon_dims(extracted.width(), extracted.height(), 128);
                 let thumb = if (extracted.width(), extracted.height()) == (nw, nh) {
                     extracted
@@ -1092,6 +1177,31 @@ pub fn extract_ball_texture_preview(cooked_dir: &Path) -> Option<RgbaImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumbnail_rank_prefers_the_items_own_shop_picture() {
+        let r = |o: &str| thumbnail_rank(&o.to_ascii_lowercase(), &format!("pkg.{}", o.to_ascii_lowercase()), Some("body_octane"));
+        assert_eq!(r("Body_Octane_TThumbnail"), Some(0));
+        assert!(r("Body_Octane_Dev_TThumbnail") > r("Body_Octane_TThumbnail"));
+        assert!(r("ColorMaskBackground") > r("Body_Octane_Dev_TThumbnail"));
+        assert!(r("Product_Thumbnail_ColorMask") > r("ColorMaskBackground"));
+        assert_eq!(r("PaintedThumbnail"), None);
+    }
+
+    #[test]
+    fn black_backdrop_becomes_see_through_only_on_black_edges() {
+        let mut im = RgbaImage::from_pixel(16, 16, Rgba([0, 0, 0, 255]));
+        im.put_pixel(8, 8, Rgba([200, 100, 50, 255]));
+        im.put_pixel(9, 8, Rgba([30, 30, 30, 255]));
+        clear_black_backdrop(&mut im);
+        assert_eq!(im.get_pixel(0, 0)[3], 0);
+        assert_eq!(*im.get_pixel(8, 8), Rgba([200, 100, 50, 255]));
+        assert_eq!(im.get_pixel(9, 8)[3], 90);
+        let mut banner = RgbaImage::from_pixel(16, 16, Rgba([120, 20, 20, 255]));
+        let before = banner.clone();
+        clear_black_backdrop(&mut banner);
+        assert_eq!(banner, before);
+    }
 
     #[test]
     fn mem_cache_evicts_oldest_single_entry_without_clearing_all() {
