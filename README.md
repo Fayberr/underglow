@@ -46,6 +46,12 @@ npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc
 
 `npm run dev` in a normal browser shows the interface with sample data, which is handy for design work.
 
+## Updates and releases
+
+Underglow asks GitHub for a newer version when it starts and every few hours (can be switched off in Settings), and installs it only after you agree. An update is accepted only when it is signed with the project's private key.
+
+`scripts/release.sh <version> <notes-file>` publishes a version: signed installer, GitHub release with `latest.json`, and the website's download links. If you build your own variant, change `plugins.updater` in `src-tauri/tauri.conf.json` (address and public key), or your build will offer the official release as its update.
+
 ## Layout
 
 - `src/` the React interface

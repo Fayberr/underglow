@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, emptySetup, type AppStateDto, type EditorData, type Item, type Settings, type Setup } from "./api";
+import { api, emptySetup, type AppStateDto, type EditorData, type Item, type Settings, type Setup, type UpdateFound } from "./api";
 
 export type Page = "items" | "decals" | "ball" | "boost" | "pictures" | "skies" | "sounds" | "maps" | "plugins" | "packs" | "presets" | "stats" | "settings";
 
@@ -43,6 +43,12 @@ interface Ctx {
   setGlow: (color: string | null) => void;
   busy: string | null;
   setBusy: (b: string | null) => void;
+  /** A newer Underglow, when one was found. */
+  update: UpdateFound | null;
+  /** Looks now and returns what it found. Throws when it could not look. */
+  checkForUpdate: () => Promise<UpdateFound | null>;
+  installUpdate: () => Promise<void>;
+  updating: boolean;
 }
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -63,6 +69,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [confirmState, setConfirmState] = useState<Ctx["confirmState"]>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [update, setUpdate] = useState<UpdateFound | null>(null);
+  const [updating, setUpdating] = useState(false);
   const toastId = useRef(0);
   const loaded = useRef(false);
 
@@ -112,6 +120,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, 4000);
     return () => clearInterval(t);
   }, [refresh, reloadCatalog, toast]);
+
+  const checkForUpdate = useCallback(async () => {
+    const found = await api.updateCheck();
+    setUpdate(found);
+    return found;
+  }, []);
+
+  // At start and every few hours. Quiet when it fails: being offline is normal.
+  const autoUpdates = st?.settings.checkUpdates;
+  useEffect(() => {
+    if (!autoUpdates) return;
+    const look = () => void checkForUpdate().catch(() => undefined);
+    const first = setTimeout(look, 2500);
+    const again = setInterval(look, 3 * 60 * 60 * 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(again);
+    };
+  }, [autoUpdates, checkForUpdate]);
+
+  const installUpdate = useCallback(async () => {
+    setUpdating(true);
+    try {
+      // On success the installer takes over and this window closes.
+      await api.updateInstall();
+    } catch (e) {
+      toast("bad", "The update was not installed", (e as Error).message);
+      setUpdating(false);
+    }
+  }, [toast]);
 
   const patchSettings = useCallback((patch: Partial<Settings>) => {
     latest.current++;
@@ -171,6 +209,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     playButtons,
     st, items, byId, editor, setup, activePreset, page, setPage, updateSetup, replaceSetup, refresh, patchSettings, reloadCatalog,
     toast, toasts, dismiss, confirm, confirmState, setGlow, busy, setBusy,
+    update, checkForUpdate, installUpdate, updating,
   };
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

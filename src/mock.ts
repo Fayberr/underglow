@@ -76,7 +76,7 @@ const state = (): AppStateDto => ({
     exe: "",
   },
   setup,
-  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, restoreAfterGame: false, matchStats: true, overlay: true, inputOverlay: true, discordStatus: false, discordAppId: "", overlayCorner: "top-right", cueSounds: { myGoal: "a1" } },
+  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, checkUpdates: true, restoreAfterGame: false, matchStats: true, overlay: true, inputOverlay: true, discordStatus: false, discordAppId: "", overlayCorner: "top-right", cueSounds: { myGoal: "a1" } },
   activePreset: null,
   gameRunning: false,
   epicRunning: false,
@@ -94,6 +94,8 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
   switch (cmd) {
     case "get_state":
       return r(state());
+    case "update_check":
+      return r(null);
     case "catalog":
       return r(items);
     case "save_setup":

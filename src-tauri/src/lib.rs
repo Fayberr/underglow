@@ -5,6 +5,7 @@ mod discord_status;
 mod match_stats;
 mod pad;
 mod protocol;
+mod updates;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -49,6 +50,8 @@ pub struct Settings {
     pub bakkes_exe: Option<PathBuf>,
     /// Download item icons the game files do not contain.
     pub online_icons: bool,
+    /// Ask GitHub for a newer Underglow at start and every few hours.
+    pub check_updates: bool,
     /// Put the original files back once the game Underglow started has closed.
     pub restore_after_game: bool,
     /// Read the game's own match feed for the Stats page, overlay and moment sounds.
@@ -74,6 +77,7 @@ impl Default for Settings {
             start_bakkes_offline: true,
             bakkes_exe: None,
             online_icons: true,
+            check_updates: true,
             restore_after_game: false,
             match_stats: true,
             overlay: false,
@@ -965,6 +969,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
         .manage(AppState {
             data: Mutex::new(persisted),
             catalog: RwLock::new(None),
@@ -1051,6 +1057,8 @@ pub fn run() {
             match_stats::stats_clear_history,
             match_stats::stats_enable_feed,
             match_stats::stats_test_sound,
+            updates::update_check,
+            updates::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Underglow");

@@ -127,6 +127,7 @@ export interface Settings {
   startBakkesOffline: boolean;
   bakkesExe: string | null;
   onlineIcons: boolean;
+  checkUpdates: boolean;
   restoreAfterGame: boolean;
   matchStats: boolean;
   overlay: boolean;
@@ -224,6 +225,11 @@ export interface BakkesStatus {
   dataRoot: string | null;
   injector: string | null;
   running: boolean;
+}
+
+export interface UpdateFound {
+  version: string;
+  notes: string | null;
 }
 
 export interface AppStateDto {
@@ -375,6 +381,8 @@ export function ug(kind: "icon" | "asset" | "lthumb" | "wthumb" | "acprev", key:
 
 export const api = {
   state: () => call<AppStateDto>("get_state"),
+  updateCheck: () => call<UpdateFound | null>("update_check"),
+  updateInstall: () => call<void>("update_install"),
   findInstalls: () => call<Install[]>("find_installs"),
   setInstall: (path: string) => call<Install>("set_install", { path }),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),

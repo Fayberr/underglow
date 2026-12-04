@@ -9,8 +9,11 @@ import { useApp } from "../store";
 const platformName = (p: Install["platform"]) => (p === "steam" ? "Steam" : p === "epic" ? "Epic Games" : "Custom folder");
 
 export function SettingsPage() {
-  const { st, refresh, patchSettings, reloadCatalog, toast } = useApp();
+  const { st, refresh, patchSettings, reloadCatalog, toast, update, checkForUpdate, installUpdate, updating } = useApp();
   const [found, setFound] = useState<Install[] | null>(null);
+  const [looking, setLooking] = useState(false);
+  /** Set after a look that found nothing, so "newest" is only said when it was checked. */
+  const [newest, setNewest] = useState(false);
   if (!st) return null;
   const s = st.settings;
 
@@ -51,6 +54,16 @@ export function SettingsPage() {
     } catch (e) {
       toast("bad", "The search did not finish", (e as Error).message);
     }
+  }
+
+  async function lookForUpdate() {
+    setLooking(true);
+    try {
+      setNewest(!(await checkForUpdate()));
+    } catch (e) {
+      toast("bad", "Could not check for updates", (e as Error).message);
+    }
+    setLooking(false);
   }
 
   async function chooseBakkes() {
@@ -178,6 +191,26 @@ export function SettingsPage() {
                   </button>
                 </dd>
               </dl>
+              <div className="row">
+                <span className="grow small" aria-live="polite">
+                  {update ? `Version ${update.version} is available.` : newest ? "You have the newest version." : ""}
+                </span>
+                {update ? (
+                  <button className="btn sm primary" disabled={updating} onClick={() => void installUpdate()}>
+                    {updating ? "Downloading" : "Install and restart"}
+                  </button>
+                ) : (
+                  <button className="btn sm" disabled={looking} onClick={() => void lookForUpdate()}>
+                    {looking ? "Checking" : "Check for updates"}
+                  </button>
+                )}
+              </div>
+              <Toggle
+                checked={s.checkUpdates}
+                onChange={(v) => void save({ checkUpdates: v })}
+                title="Check for updates by itself"
+                detail="Underglow asks GitHub for a newer version when it starts and every few hours. Nothing is installed without your OK."
+              />
               <p className="small" style={{ margin: 0 }}>
                 Underglow changes game files only on your PC and only for you. Restore originals puts every file back. The file engine is based on{" "}
                 <button className="link" onClick={() => void openLink("https://github.com/c1yq/RL-Swapper")}>

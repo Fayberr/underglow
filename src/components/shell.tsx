@@ -249,10 +249,35 @@ export function Dock() {
   );
 }
 
+/** Offers a found update once per start. It waits while the game runs or another dialog or change is open. */
+function UpdatePrompt() {
+  const { st, update, installUpdate, updating, busy, confirmState } = useApp();
+  const [later, setLater] = useState<string | null>(null);
+  if (!st || !update || (!updating && (later === update.version || st.gameRunning || busy || confirmState))) return null;
+  return (
+    <div className="scrim">
+      <div className="dialog glass" role="alertdialog" aria-modal aria-labelledby="update-title">
+        <h2 className="title" id="update-title">Underglow {update.version} is available</h2>
+        <p>You have {st.version}. Underglow closes, updates itself and opens again. Your setup, presets and settings stay.</p>
+        {update.notes && <p className="update-notes">{update.notes}</p>}
+        <div className="row end">
+          <button className="btn ghost" disabled={updating} onClick={() => setLater(update.version)}>
+            Later
+          </button>
+          <button className="btn primary" autoFocus disabled={updating} onClick={() => void installUpdate()}>
+            {updating ? "Downloading" : "Install and restart"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Overlays() {
   const { toasts, dismiss, confirmState } = useApp();
   return (
     <>
+      <UpdatePrompt />
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast glass ${t.kind}`} onClick={() => dismiss(t.id)}>
