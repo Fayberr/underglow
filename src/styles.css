@@ -459,6 +459,9 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .dock .btn.offline { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.1); }
 .dock .btn.offline:hover { background: rgba(255, 255, 255, 0.13); }
 .dock .btn.primary { padding: 0 20px; }
+.dock .btn.working:disabled { opacity: 1; cursor: progress; }
+.spin { animation: spin 900ms linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .dock .progress { position: absolute; left: 22px; right: 22px; bottom: 3px; height: 2px; }
 
 /* ── Overlays ──────────────────────────────────────────────────────────── */

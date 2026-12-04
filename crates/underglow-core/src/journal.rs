@@ -61,15 +61,31 @@ fn key(p: &Path) -> String {
     p.to_string_lossy().to_lowercase()
 }
 
-fn stat(p: &Path) -> Option<(u64, u64)> {
-    let m = fs::metadata(p).ok()?;
+fn signature(m: &fs::Metadata) -> (u64, u64) {
     let mt = m
         .modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
-    Some((m.len(), mt))
+    (m.len(), mt)
+}
+
+/// Size and modified time of every file directly inside `dir`. Windows hands both out with the
+/// directory listing, so no file has to be asked about one by one (6 seconds a pass, and every
+/// change needs two passes). Only links are followed up one by one.
+fn list_stats(dir: &Path) -> Vec<(PathBuf, (u64, u64))> {
+    fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let path = e.path();
+                    let m = if e.file_type().ok()?.is_symlink() { fs::metadata(&path).ok()? } else { e.metadata().ok()? };
+                    m.is_file().then(|| (path, signature(&m)))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn watched_dirs(install: &Install) -> Vec<PathBuf> {
@@ -134,11 +150,7 @@ impl Journal {
     pub fn snapshot(install: &Install) -> Snapshot {
         let mut stats = HashMap::new();
         for d in watched_dirs(install) {
-            for p in list_files(&d) {
-                if let Some(s) = stat(&p) {
-                    stats.insert(p, s);
-                }
-            }
+            stats.extend(list_stats(&d));
         }
         Snapshot { stats }
     }
@@ -149,11 +161,10 @@ impl Journal {
         let build = install.build_fingerprint();
         let mut touched = 0;
         for d in watched_dirs(install) {
-            for p in list_files(&d) {
+            for (p, now) in list_stats(&d) {
                 if is_temp(&p) {
                     continue;
                 }
-                let now = stat(&p);
                 let prev = before.stats.get(&p).copied();
                 if is_bak(&p) {
                     let target = target_of_bak(&p);
@@ -175,13 +186,13 @@ impl Journal {
                     }
                     continue;
                 }
-                if prev.is_none() && now.is_some() && !bak_of(&p).exists() {
+                if prev.is_none() && !bak_of(&p).exists() {
                     // A file the game did not have before this operation.
                     self.added.insert(key(&p), p.clone());
                     touched += 1;
                     continue;
                 }
-                if prev != now {
+                if prev != Some(now) {
                     if let Some(e) = self.entries.get_mut(&key(&p)) {
                         e.written_sha = sha256_file(&p);
                         e.label = label.to_string();

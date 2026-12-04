@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Bookmark, Boxes, Brush, CheckCircle2, Gauge, Layers, Map as MapIcon, Minus, Plug, RotateCcw, Settings, Square,
-  Volleyball, X, XCircle, Info,
+  Volleyball, X, XCircle, Info, LoaderCircle
 } from "lucide-react";
 import { api, EPIC_MUST_CLOSE, inTauri, listen, type PlayOutcome } from "../api";
 import { setupSummary, gameChangeCount, plural } from "../lib";
@@ -80,6 +80,8 @@ export function Dock() {
     return () => off?.();
   }, []);
 
+  const [working, setWorking] = useState<"online" | "offline" | "restore" | null>(null);
+
   const modified = st?.modifiedFiles ?? 0;
   const running = !!st?.gameRunning;
   const noInstall = st != null && !st.install;
@@ -121,6 +123,7 @@ export function Dock() {
   async function run(kind: "online" | "offline" | "restore") {
     const label = kind === "online" ? "Starting online" : kind === "offline" ? "Applying your setup" : "Restoring originals";
     setBusy(label);
+    setWorking(kind);
     setProgress(null);
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -151,6 +154,7 @@ export function Dock() {
       }
     } finally {
       setBusy(null);
+      setWorking(null);
       setProgress(null);
       void refresh();
     }
@@ -178,25 +182,37 @@ export function Dock() {
         <div className="text">
           <b>{busy ?? status}</b>
           <span>
-            {name}: {setupSummary(setup)}
+            {working === "restore" ? "Putting your game files back" : working ? "The game starts when this is done" : `${name}: ${setupSummary(setup)}`}
           </span>
         </div>
       </div>
       <div className="dock-sep" />
-      <button className="btn ghost" disabled={disabled || modified === 0} onClick={() => void run("restore")} title="Put every original game file back">
-        <RotateCcw size={15} />
-        Restore originals
+      <button
+        className={`btn ghost ${working === "restore" ? "working" : ""}`}
+        disabled={disabled || modified === 0}
+        onClick={() => void run("restore")}
+        title="Put every original game file back"
+      >
+        {working === "restore" ? <LoaderCircle size={15} className="spin" /> : <RotateCcw size={15} />}
+        {working === "restore" ? "Restoring" : "Restore originals"}
       </button>
       <button
-        className="btn offline"
+        className={`btn offline ${working === "offline" ? "working" : ""}`}
         disabled={disabled}
         onClick={() => void playOffline()}
         title={`Applies ${plural(gameChangeCount(setup), "change")} and starts the game without anti-cheat, with BakkesMod`}
       >
-        Play offline
+        {working === "offline" && <LoaderCircle size={15} className="spin" />}
+        {working === "offline" ? "Preparing" : "Play offline"}
       </button>
-      <button className="btn primary" disabled={disabled} onClick={() => void run("online")} title="Starts the game with anti-cheat on, ready for online matches">
-        Play online
+      <button
+        className={`btn primary ${working === "online" ? "working" : ""}`}
+        disabled={disabled}
+        onClick={() => void run("online")}
+        title="Starts the game with anti-cheat on, ready for online matches"
+      >
+        {working === "online" && <LoaderCircle size={15} className="spin" />}
+        {working === "online" ? "Preparing" : "Play online"}
       </button>
       {busy && (
         <div className={`progress ${pct == null ? "indeterminate" : ""}`}>
