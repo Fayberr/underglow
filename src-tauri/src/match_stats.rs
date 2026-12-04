@@ -54,6 +54,12 @@ impl Hub {
         }
     }
 
+    /// For the Discord status: whether the feed is there, what the game shows now, and the session so far.
+    pub(crate) fn now_showing(&self) -> (bool, Option<Live>, Session) {
+        let live = self.tracker.lock().ok().and_then(|t| t.showing(util::now_secs()));
+        (self.connected.load(Ordering::Relaxed), live, self.session())
+    }
+
     pub(crate) fn feed(&self, app: &AppHandle) -> Snapshot {
         let settings = app.state::<AppState>().settings();
         Snapshot {
@@ -126,7 +132,15 @@ fn read_until_closed(app: &AppHandle, mut stream: TcpStream) {
     let mut framer = Framer::default();
     let mut buf = vec![0u8; 64 * 1024];
     let mut last_sent = Instant::now() - Duration::from_secs(1);
+    let mut asked = Instant::now();
     loop {
+        // The game keeps sending, so switching match data off has to be noticed here too.
+        if asked.elapsed() >= Duration::from_secs(3) {
+            if !wanted(app) {
+                return;
+            }
+            asked = Instant::now();
+        }
         let n = match stream.read(&mut buf) {
             Ok(0) => return,
             Ok(n) => n,

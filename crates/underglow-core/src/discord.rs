@@ -1,7 +1,7 @@
 //! Discord status ("Rich Presence") through the Discord app running on the same PC.
 //! The local connection is a named pipe with small framed JSON messages.
 
-use crate::stats::{Live, Session};
+use crate::stats::{self, Live, Session};
 use serde_json::{json, Value};
 
 /// Underglow's Discord application, which names the status. The ID is public (not a secret).
@@ -63,28 +63,30 @@ pub struct Activity {
     pub state: String,
 }
 
-/// What the status says. `playlist` is a display name when known.
-pub fn activity(live: Option<&Live>, playlist: Option<&str>, session: &Session) -> Activity {
+/// What the status says. `live` is what the game is showing now, None in the menus. `connected` is false while
+/// the game's match feed is not there, and then nothing is known beyond that the game runs.
+pub fn activity(live: Option<&Live>, connected: bool, session: &Session) -> Activity {
     let record = if session.wins + session.losses > 0 {
-        Some(format!("Session {} W, {} L", session.wins, session.losses))
+        format!("Session {} W, {} L", session.wins, session.losses)
     } else {
-        None
+        String::new()
     };
-    match live {
-        Some(m) if m.my_team.is_some() => {
-            let us = usize::from(m.my_team.unwrap_or(0));
-            let score = format!("{}:{}", m.teams[us].score, m.teams[1 - us].score);
-            let details = match playlist {
-                Some(p) => format!("{p} on {}", m.arena),
-                None => format!("Match on {}", m.arena),
-            };
-            let state = match &record {
-                Some(r) => format!("{score}, {r}"),
-                None => score,
-            };
-            Activity { details, state }
-        }
-        _ => Activity { details: "In the menus".into(), state: record.unwrap_or_default() },
+    if !connected {
+        return Activity { details: String::new(), state: record };
+    }
+    let Some(m) = live.filter(|m| !m.players.is_empty()) else {
+        return Activity { details: "In the menus".into(), state: record };
+    };
+    let mode = stats::playlist_name(m.playlist);
+    if stats::is_practice(m.playlist) {
+        return Activity { details: mode.unwrap_or("Training").into(), state: m.arena.clone() };
+    }
+    // The player's own score first. Watching a match has no side, so blue comes first.
+    let us = usize::from(m.my_team.unwrap_or(0));
+    let score = format!("{}:{}", m.teams[us].score, m.teams[1 - us].score);
+    Activity {
+        details: format!("{} on {}", mode.unwrap_or("Match"), m.arena),
+        state: if record.is_empty() { score } else { format!("{score}, {record}") },
     }
 }
 
@@ -92,7 +94,6 @@ pub fn activity(live: Option<&Live>, playlist: Option<&str>, session: &Session) 
 pub fn set_activity(pid: u32, a: Option<&Activity>, started: u64, nonce: u64, titled: bool) -> Vec<u8> {
     let activity = a.map(|a| {
         let mut v = json!({
-            "details": a.details,
             "timestamps": { "start": started },
             "assets": { "large_image": IMAGE, "large_text": "Underglow" },
             // Discord shows buttons to other people only, never to the player.
@@ -102,8 +103,10 @@ pub fn set_activity(pid: u32, a: Option<&Activity>, started: u64, nonce: u64, ti
             v["name"] = json!(TITLE);
         }
         // Discord rejects a status line shorter than two characters.
-        if a.state.chars().count() >= 2 {
-            v["state"] = json!(a.state);
+        for (key, line) in [("details", &a.details), ("state", &a.state)] {
+            if line.chars().count() >= 2 {
+                v[key] = json!(line);
+            }
         }
         v
     });
@@ -125,7 +128,7 @@ pub fn answer(body: &[u8]) -> Result<Option<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stats::Team;
+    use crate::stats::{Player, Team};
 
     #[test]
     fn frames_carry_opcode_and_length() {
@@ -146,27 +149,41 @@ mod tests {
     }
 
     #[test]
-    fn status_text_follows_the_match() {
+    fn status_text_follows_what_the_game_is_doing() {
         let session = Session { wins: 3, losses: 1, ..Session::default() };
-        let live = Live {
+        let live = |playlist, my_team| Live {
             arena: "Mannfield".into(),
-            my_team: Some(1),
+            playlist: Some(playlist),
+            my_team,
             teams: [Team { score: 1, color: String::new() }, Team { score: 2, color: String::new() }],
+            players: vec![Player::default()],
             ..Live::default()
         };
-        let a = activity(Some(&live), Some("Ranked doubles"), &session);
-        assert_eq!(a.details, "Ranked doubles on Mannfield");
-        assert_eq!(a.state, "2:1, Session 3 W, 1 L");
-        let menus = activity(None, None, &Session::default());
-        assert_eq!(menus.details, "In the menus");
+        let say = |l: Option<Live>, connected| {
+            let a = activity(l.as_ref(), connected, &session);
+            (a.details, a.state)
+        };
+        let is = |d: &str, s: &str| (d.to_string(), s.to_string());
+        assert_eq!(say(Some(live(11, Some(1))), true), is("Ranked doubles on Mannfield", "2:1, Session 3 W, 1 L"));
+        assert_eq!(say(Some(live(1, None)), true), is("Casual duel on Mannfield", "1:2, Session 3 W, 1 L"));
+        assert_eq!(say(Some(live(9, Some(0))), true), is("Free play", "Mannfield"));
+        assert_eq!(say(Some(live(21, Some(0))), true), is("Custom training", "Mannfield"));
+        assert_eq!(say(Some(live(999, Some(0))), true), is("Match on Mannfield", "1:2, Session 3 W, 1 L"));
+        assert_eq!(say(None, true), is("In the menus", "Session 3 W, 1 L"));
+        assert_eq!(say(None, false), is("", "Session 3 W, 1 L"));
+        // Nothing known: no empty lines are sent, Discord rejects them.
+        let bare = activity(None, false, &Session::default());
+        let body: Value = serde_json::from_slice(&set_activity(7, Some(&bare), 10, 1, true)[8..]).unwrap();
+        assert!(body["args"]["activity"].get("details").is_none() && body["args"]["activity"].get("state").is_none());
+        let menus = activity(None, true, &Session::default());
         let body: Value = serde_json::from_slice(&set_activity(7, Some(&menus), 10, 1, true)[8..]).unwrap();
-        assert!(body["args"]["activity"].get("state").is_none());
+        assert_eq!(body["args"]["activity"]["details"], "In the menus");
         assert_eq!(body["args"]["pid"], 7);
     }
 
     #[test]
     fn status_carries_title_picture_and_button() {
-        let menus = activity(None, None, &Session::default());
+        let menus = activity(None, true, &Session::default());
         let sent = |titled| -> Value { serde_json::from_slice(&set_activity(7, Some(&menus), 10, 1, titled)[8..]).unwrap() };
         let a = &sent(true)["args"]["activity"];
         assert_eq!(a["name"], TITLE);

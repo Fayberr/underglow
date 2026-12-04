@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PORT: u16 = 49123;
 const MAX_BUFFER: usize = 4 * 1024 * 1024;
+/// Seconds without an update after which the game no longer shows what it last reported.
+const STALE: u64 = 20;
 pub const MAX_HISTORY: usize = 500;
 
 // ── Framing ─────────────────────────────────────────────────────────────────
@@ -169,6 +171,8 @@ pub struct Output {
 #[derive(Default)]
 struct Match {
     guid: String,
+    /// When the last update arrived.
+    seen: u64,
     playlist: Option<i64>,
     live: Live,
     /// Updates in which only this team showed boost.
@@ -266,6 +270,15 @@ impl Tracker {
         Some(live)
     }
 
+    /// What the game is showing right now: None once updates have stopped, as they do in the menus.
+    pub fn showing(&self, now: u64) -> Option<Live> {
+        let m = self.current.as_ref()?;
+        if now.saturating_sub(m.seen) > STALE {
+            return None;
+        }
+        self.live()
+    }
+
     /// The connection ended, usually because the game closed.
     pub fn disconnected(&mut self, now: u64) -> Option<Record> {
         self.current.take()?.abandon(now)
@@ -274,7 +287,17 @@ impl Tracker {
     pub fn handle(&mut self, event: &str, data: &Value, now: u64) -> Output {
         let mut out = Output::default();
         let guid = text(data, "MatchGuid");
-        if !guid.is_empty() && self.current.as_ref().is_some_and(|m| !m.guid.is_empty() && m.guid != guid) {
+        // Another match or mode: nothing learned so far applies to it. Offline modes have no match ID and
+        // leaving them is not always announced, so an update also counts as new when an ID appears or the mode changes.
+        let playlist = data["Game"]["PlaylistId"].as_i64();
+        let moved = self.current.as_ref().is_some_and(|m| {
+            if event == "UpdateState" {
+                (!guid.is_empty() && m.guid != guid) || (playlist.is_some() && m.playlist.is_some() && playlist != m.playlist)
+            } else {
+                !guid.is_empty() && !m.guid.is_empty() && m.guid != guid
+            }
+        });
+        if moved {
             out.records.extend(self.current.take().and_then(|m| m.abandon(now)));
         }
         if event == "MatchDestroyed" {
@@ -283,6 +306,7 @@ impl Tracker {
         }
         if event == "UpdateState" {
             let m = self.current.get_or_insert_with(Match::default);
+            m.seen = now;
             if !guid.is_empty() {
                 m.guid = guid;
             }
@@ -408,7 +432,8 @@ fn update(m: &mut Match, data: &Value) {
     }
 }
 
-/// Names for the playlists seen most. Others show without a name.
+/// The mode behind a playlist number, as the feed reports it (9 checked in free play on 2026-12-05; the rest from
+/// the community's lists). Unknown numbers show without a name.
 pub fn playlist_name(id: Option<i64>) -> Option<&'static str> {
     Some(match id? {
         1 => "Casual duel",
@@ -416,11 +441,43 @@ pub fn playlist_name(id: Option<i64>) -> Option<&'static str> {
         3 => "Casual standard",
         4 => "Casual chaos",
         6 => "Private match",
+        7 => "Season match",
+        8 => "Exhibition match",
+        9 => "Free play",
         10 => "Ranked duel",
         11 => "Ranked doubles",
-        13 => "Ranked standard",
+        12 | 13 => "Ranked standard",
+        15 => "Snow Day",
+        16 | 35 => "Rocket Labs",
+        17 => "Hoops",
+        18 => "Rumble",
+        19 => "Workshop map",
+        20 => "Training editor",
+        21 => "Custom training",
+        22 | 34 => "Tournament",
+        23 => "Dropshot",
+        24 => "LAN match",
+        27 => "Ranked Hoops",
+        28 => "Ranked Rumble",
+        29 => "Ranked Dropshot",
+        30 => "Ranked Snow Day",
+        31 => "Ghost Hunt",
+        32 => "Beach Ball",
+        33 => "Spike Rush",
+        37 => "Dropshot Rumble",
+        38 => "Heatseeker",
+        41 => "Boomer Ball",
+        46 => "Gridiron",
+        50 => "Speed Demon",
+        53 => "Honor Duel",
+        54 => "Knockout",
         _ => return None,
     })
+}
+
+/// Free play, workshop maps and training: no opponent, so a score means nothing.
+pub fn is_practice(id: Option<i64>) -> bool {
+    matches!(id, Some(9 | 19 | 20 | 21))
 }
 
 /// "UF_Night_P" becomes "Futura Garden (Night)" for arenas the app knows.
@@ -554,6 +611,24 @@ mod tests {
                 "bHasTarget": true, "Target": {"Shortcut": 1, "TeamNum": 1}
             }
         })
+    }
+
+    #[test]
+    fn free_play_does_not_carry_into_the_next_match() {
+        // Shaped like free play on the real feed: playlist 9, no match ID, one car.
+        let free = json!({"Players": [{"Name": "Me", "Shortcut": 1, "TeamNum": 0, "Boost": 100}],
+            "Game": {"PlaylistId": 9, "Arena": "EuroStadium_Night_P", "bHasTarget": true, "Target": {"Shortcut": 1, "TeamNum": 0}}});
+        let mut t = Tracker::default();
+        for i in 0..50 {
+            t.handle("UpdateState", &free, i);
+        }
+        assert_eq!(t.showing(50).and_then(|l| l.playlist), Some(9));
+        assert_eq!(t.showing(49 + STALE + 1), None, "no updates, so the player left it");
+        // The match that follows is on the other team, which 50 looks at free play must not outvote.
+        let out = t.handle("UpdateState", &state(false, 0, 0, 0), 60);
+        assert!(out.records.is_empty());
+        let live = t.showing(60).unwrap();
+        assert_eq!((live.playlist, live.my_team), (Some(11), Some(1)));
     }
 
     #[test]

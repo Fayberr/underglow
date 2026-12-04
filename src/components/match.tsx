@@ -8,15 +8,14 @@ export function clock(seconds: number, overtime: boolean) {
 
 export const kmh = (v: number) => `${Math.round(v)} km/h`;
 
+// Modes that end up in the match history. The same numbers as `playlist_name` in underglow-core.
 const PLAYLISTS: Record<number, string> = {
-  1: "Casual duel",
-  2: "Casual doubles",
-  3: "Casual standard",
-  4: "Casual chaos",
-  6: "Private match",
-  10: "Ranked duel",
-  11: "Ranked doubles",
-  13: "Ranked standard",
+  1: "Casual duel", 2: "Casual doubles", 3: "Casual standard", 4: "Casual chaos", 6: "Private match", 7: "Season match",
+  8: "Exhibition match", 10: "Ranked duel", 11: "Ranked doubles", 12: "Ranked standard", 13: "Ranked standard",
+  15: "Snow Day", 16: "Rocket Labs", 17: "Hoops", 18: "Rumble", 22: "Tournament", 23: "Dropshot", 24: "LAN match",
+  27: "Ranked Hoops", 28: "Ranked Rumble", 29: "Ranked Dropshot", 30: "Ranked Snow Day", 31: "Ghost Hunt",
+  32: "Beach Ball", 33: "Spike Rush", 34: "Tournament", 35: "Rocket Labs", 37: "Dropshot Rumble", 38: "Heatseeker",
+  41: "Boomer Ball", 46: "Gridiron", 50: "Speed Demon", 53: "Honor Duel", 54: "Knockout",
 };
 
 export const playlistName = (id: number | null) => (id != null ? PLAYLISTS[id] ?? null : null);

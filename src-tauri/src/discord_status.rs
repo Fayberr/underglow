@@ -1,4 +1,4 @@
-//! Shows the current match as your Discord status while Rocket League runs.
+//! Shows what you are doing in Rocket League as your Discord status, the whole time the game runs.
 //! Talks only to the Discord app on this PC; nothing goes to the internet from here.
 
 use crate::match_stats::Hub;
@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use underglow_core::discord::{self, Activity};
-use underglow_core::{game, paths, stats, util};
+use underglow_core::{game, paths, util};
 
 struct Conn {
     pipe: File,
@@ -79,13 +79,13 @@ impl Conn {
     }
 }
 
-/// Discord accepts about five status changes in 20 seconds, so this looks every 15.
+/// Discord accepts about five status changes in 20 seconds, so this looks every 5 and sends only changes.
 pub fn watch(app: AppHandle) {
     let mut conn: Option<Conn> = None;
     let mut shown: Option<Activity> = None;
     let mut started = 0;
     loop {
-        std::thread::sleep(Duration::from_secs(15));
+        std::thread::sleep(Duration::from_secs(5));
         let settings = app.state::<AppState>().settings();
         let id = discord::app_id(&settings.discord_app_id);
         // A different application means a new connection; the old status is cleared first.
@@ -107,8 +107,8 @@ pub fn watch(app: AppHandle) {
         if started == 0 {
             started = util::now_secs();
         }
-        let snap = app.state::<Hub>().feed(&app);
-        let want = discord::activity(snap.live.as_ref(), stats::playlist_name(snap.live.as_ref().and_then(|l| l.playlist)), &snap.session);
+        let (connected, live, session) = app.state::<Hub>().now_showing();
+        let want = discord::activity(live.as_ref(), connected, &session);
         if shown.as_ref() == Some(&want) && conn.is_some() {
             continue;
         }
