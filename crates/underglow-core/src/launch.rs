@@ -122,25 +122,75 @@ pub fn set_epic_noeac(on: bool) -> Result<bool, String> {
 pub const EPIC_MUST_CLOSE: &str = "EPIC_MUST_CLOSE";
 
 /// Closes the Epic launcher so its settings can be changed. Only called after the user agreed.
+///
+/// A launcher running as administrator refuses a normal program, so Windows is then asked to
+/// allow it (the user sees the usual permission prompt).
 pub fn close_epic() -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        std::process::Command::new("taskkill")
-            .args(["/IM", EPIC_EXE, "/F"])
+        // Full path: this may run as administrator, so nothing else called taskkill may be picked up.
+        let taskkill = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("System32")
+            .join("taskkill.exe");
+        let args = format!("/IM {EPIC_EXE} /F");
+        let plain = std::process::Command::new(&taskkill)
+            .args(args.split(' '))
             .creation_flags(0x0800_0000)
             .output()
             .map_err(|e| e.to_string())?;
-        for _ in 0..20 {
-            if !epic_running() {
-                return Ok(());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(250));
+        if plain.status.success() && epic_closed_within(5) {
+            return Ok(());
         }
-        Err("The Epic Games Launcher did not close. Close it from the tray icon, then try again.".into())
+        if !epic_running() {
+            return Ok(());
+        }
+        crate::paths::log("close Epic: not allowed as a normal program, asking Windows for permission");
+        if !run_as_admin(&taskkill, &args) {
+            return Err(EPIC_NOT_ALLOWED.into());
+        }
+        if epic_closed_within(10) {
+            return Ok(());
+        }
+        Err(EPIC_STILL_OPEN.into())
     }
     #[cfg(not(windows))]
     Ok(())
+}
+
+#[cfg(windows)]
+const EPIC_NOT_ALLOWED: &str = "The Epic Games Launcher runs as administrator, so Windows has to allow closing it. Try again and choose Yes, or right-click the Epic icon next to the clock, choose Exit, then try again.";
+#[cfg(windows)]
+const EPIC_STILL_OPEN: &str = "The Epic Games Launcher did not close. Right-click the Epic icon next to the clock, choose Exit, then try again.";
+
+#[cfg(windows)]
+fn epic_closed_within(seconds: u32) -> bool {
+    for _ in 0..seconds * 4 {
+        if !epic_running() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    !epic_running()
+}
+
+/// Starts `exe` with administrator rights after the Windows permission prompt. Returns false
+/// when the user declines or it cannot start.
+#[cfg(windows)]
+fn run_as_admin(exe: &Path, args: &str) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use winapi::um::shellapi::ShellExecuteW;
+    use winapi::um::winuser::SW_HIDE;
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+    let (verb, file, params) = (wide("runas".as_ref()), wide(exe.as_os_str()), wide(args.as_ref()));
+    // SAFETY: all three strings are NUL terminated and outlive the call; the other
+    // arguments may be null.
+    let code = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), params.as_ptr(), std::ptr::null(), SW_HIDE)
+    };
+    code as usize > 32
 }
 
 // ── Steam: a launch option set by hand would silently undo Play Online ─────

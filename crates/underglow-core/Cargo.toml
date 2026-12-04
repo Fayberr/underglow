@@ -18,7 +18,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
 
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["tlhelp32", "handleapi"] }
+winapi = { version = "0.3", features = ["tlhelp32", "handleapi", "shellapi", "winuser"] }
 
 [dev-dependencies]
 tempfile = "3"

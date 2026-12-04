@@ -139,16 +139,22 @@ export function Dock() {
               body: (
                 <p>
                   {kind === "offline" ? "Playing offline adds" : "Playing online removes"} the -noeac launch option for Rocket League. Epic only accepts that change while
-                  it is closed. Underglow closes it, changes the option and starts the game through Epic again.
+                  it is closed. Underglow closes it, changes the option and starts the game through Epic again. If Epic runs as administrator, Windows asks you to allow this: choose Yes.
                 </p>
               ),
               confirm: "Close Epic and continue",
             });
             if (!ok) break;
-            await api.closeEpic();
+            try {
+              await api.closeEpic();
+            } catch (closeError) {
+              toast("bad", "The game was not started", (closeError as Error).message);
+              break;
+            }
             continue;
           }
-          toast("bad", kind === "restore" ? "Restore did not finish" : "The game was not started", msg);
+          const text = msg === EPIC_MUST_CLOSE ? "The Epic Games Launcher is still open. Right-click its icon next to the clock, choose Exit, then try again." : msg;
+          toast("bad", kind === "restore" ? "Restore did not finish" : "The game was not started", text);
           break;
         }
       }

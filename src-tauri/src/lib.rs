@@ -375,6 +375,15 @@ async fn car_mesh(app: AppHandle, car: String) -> Result<tauri::ipc::Response, S
 
 // ── Play and restore ────────────────────────────────────────────────────────
 
+/// Notes how a button press ended, so a "nothing happened" can be traced afterwards.
+fn logged<T>(what: &str, result: Result<T, String>) -> Result<T, String> {
+    match &result {
+        Ok(_) => paths::log(&format!("{what}: done")),
+        Err(e) => paths::log(&format!("{what}: {e}")),
+    }
+    result
+}
+
 #[derive(Clone, Serialize)]
 struct Progress {
     done: usize,
@@ -384,7 +393,7 @@ struct Progress {
 
 #[tauri::command]
 async fn play_online(app: AppHandle) -> Result<PlayOutcome, String> {
-    blocking(app, |_, st| {
+    let result = blocking(app, |_, st| {
         let install = need_install(st)?;
         let keep = st.settings().keep_swaps_online;
         locked(st, || {
@@ -392,12 +401,13 @@ async fn play_online(app: AppHandle) -> Result<PlayOutcome, String> {
             launch::play_online(&install, &mut j, &OnlineOptions { keep_swaps: keep })
         })
     })
-    .await
+    .await;
+    logged("play_online", result)
 }
 
 #[tauri::command]
 async fn play_offline(app: AppHandle) -> Result<PlayOutcome, String> {
-    blocking(app, |app, st| {
+    let result = blocking(app, |app, st| {
         let install = need_install(st)?;
         let settings = st.settings();
         let setup = st.setup();
@@ -413,21 +423,23 @@ async fn play_offline(app: AppHandle) -> Result<PlayOutcome, String> {
             })
         })
     })
-    .await
+    .await;
+    logged("play_offline", result)
 }
 
 #[tauri::command]
 async fn restore_originals(app: AppHandle) -> Result<PlayOutcome, String> {
-    blocking(app, |_, st| {
+    let result = blocking(app, |_, st| {
         let install = need_install(st)?;
         locked(st, || launch::restore_originals(&install, &mut Journal::load()))
     })
-    .await
+    .await;
+    logged("restore_originals", result)
 }
 
 #[tauri::command]
 async fn close_epic(app: AppHandle) -> Result<(), String> {
-    blocking(app, |_, _| launch::close_epic()).await
+    logged("close_epic", blocking(app, |_, _| launch::close_epic()).await)
 }
 
 // ── Workshop maps ───────────────────────────────────────────────────────────
