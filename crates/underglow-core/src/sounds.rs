@@ -142,7 +142,20 @@ pub fn banks(cooked: &Path) -> Vec<Bank> {
         .flat_map(|(category, group)| {
             list_bnk_banks(cooked, category).into_iter().map(move |b| Bank { file: b.filename, label: b.label, group })
         })
+        .filter(|b| {
+            // A bank muted earlier has no sounds left, so its saved original decides.
+            let file = cooked.join(&b.file);
+            has_sounds(&file) || has_sounds(&crate::journal::bak_of(&file))
+        })
         .collect()
+}
+
+/// A few banks in the game folder are empty headers with nothing to replace or mute.
+/// The sound index sits right after the short bank header, so the start of the file is enough.
+fn has_sounds(bank: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(4096);
+    fs::File::open(bank).and_then(|f| f.take(4096).read_to_end(&mut head)).is_ok() && stream_count(&head) > 0
 }
 
 /// Only a soundbank that is really in the game folder reaches the engine, never the text of a preset.
@@ -248,8 +261,8 @@ mod tests {
         assert!(import_into(t.path(), &t.path().join("a.exe")).is_err());
     }
 
-    #[test]
-    fn counts_sounds_in_a_bank() {
+    /// A bank with a header and an index of three sounds.
+    fn bank() -> Vec<u8> {
         let mut bank = Vec::new();
         bank.extend_from_slice(b"BKHD");
         bank.extend_from_slice(&4u32.to_le_bytes());
@@ -257,15 +270,34 @@ mod tests {
         bank.extend_from_slice(b"DIDX");
         bank.extend_from_slice(&36u32.to_le_bytes());
         bank.extend_from_slice(&[0; 36]);
+        bank
+    }
+
+    #[test]
+    fn counts_sounds_in_a_bank() {
+        let bank = bank();
         assert_eq!(stream_count(&bank), 3);
         assert_eq!(stream_count(b"BKHD"), 0);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("VO_Full.bnk"), &bank).unwrap();
+        // An empty bank as found in the game folder: only the header chunk.
+        let mut empty = b"BKHD".to_vec();
+        empty.extend_from_slice(&40u32.to_le_bytes());
+        empty.extend_from_slice(&[0u8; 40]);
+        std::fs::write(dir.path().join("SFX_AMB_Empty.bnk"), &empty).unwrap();
+        let listed: Vec<String> = banks(dir.path()).into_iter().map(|b| b.file).collect();
+        assert_eq!(listed, ["VO_Full.bnk"]);
+        // Muted: the bank itself is empty now, but its original is kept next to it.
+        std::fs::write(dir.path().join("VO_Full.bnk.bak"), &bank).unwrap();
+        std::fs::write(dir.path().join("VO_Full.bnk"), &empty).unwrap();
+        assert_eq!(banks(dir.path()).len(), 1);
     }
 
     #[test]
     fn only_banks_from_the_game_folder() {
         let t = tempfile::tempdir().unwrap();
-        fs::write(t.path().join("VO_Announcer.bnk"), b"x").unwrap();
-        fs::write(t.path().join("SFX_Amb_Stadium.bnk"), b"x").unwrap();
+        fs::write(t.path().join("VO_Announcer.bnk"), bank()).unwrap();
+        fs::write(t.path().join("SFX_Amb_Stadium.bnk"), bank()).unwrap();
         let all = banks(t.path());
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].group, "announcer");

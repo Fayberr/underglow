@@ -8,13 +8,17 @@ No code is copied from any of them.
 
 | Feature | State |
 | --- | --- |
-| Own sky per arena, or one for every arena | Built, not yet seen in game |
-| Own picture on banners, avatar borders, antenna flags | Built, not yet seen in game |
-| Own loading screen and startup window | Built, not yet seen in game |
-| Sound swaps, own sounds, muting | Built, not yet seen in game |
-| Two-tone paint and glow | Built, not yet seen in game |
+| Own sky per arena, or one for every arena | Built, written and put back on a copy of a real arena file, not yet seen in game |
+| Own picture on banners, avatar borders, antenna flags | Built, written and put back on copies of real files, not yet seen in game |
+| Own loading screen and startup window | Built, written and put back on copies of real files, not yet seen in game |
+| Sound swaps, own sounds, muting | Built, written and put back on copies of real files, not yet heard in game. The two empty soundbanks in the game folder are hidden |
+| Two-tone paint and glow | Built, written on a copy of a real wheel file, not yet seen in game |
 | Put originals back by itself after the game closes | Built, not yet tried on a real game |
-| Graphics presets | Built, not yet tried on a real game |
+| Graphics presets | Built, set and put back on a copy of the real settings file |
+
+How phase 1 was checked (2026-12-04): 22 MB of real game files were copied from the PC, every change
+above was written into the copies, each changed package was read back by the engine's own check, and
+Restore Originals gave back every file byte for byte.
 
 ## Phase 2: Rocket League's official Stats API
 
