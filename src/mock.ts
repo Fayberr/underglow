@@ -10,6 +10,8 @@ const names: Record<string, string[]> = {
   Topper: ["Halo", "Sombrero", "Wizard Hat", "Crown", "Antlers"],
   Antenna: ["Retro Ball", "Cupcake", "Star", "Lightbulb"],
   Trail: ["Ion", "Rainbow", "Sandstorm", "Hot Rocks"],
+  "Player Banner": ["Calculated", "Wild Thing", "Blue Sky", "Starlight", "Carbon", "Sunset"],
+  "Avatar Border": ["Gold Frame", "Neon Ring", "Hex", "Crown Frame"],
 };
 const qualities = ["Common", "Uncommon", "Rare", "VeryRare", "Import", "Exotic", "BlackMarket", "Limited", "Premium", "Legacy"];
 
@@ -55,6 +57,9 @@ let setup: Setup = {
       snow: false,
     },
   },
+  pictures: [],
+  skies: [],
+  loading: null,
   map: null,
   plugins: null,
   acPacks: null,
@@ -111,11 +116,17 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
           boost: { start_rgb: a, end_rgb: b, ring_rgb: c, disc_rgb: d, disc_opacity: 0.85, stripes: true, shadow: true, snow: false },
         })),
         ballLooks: ["High-Contrast Pro", "OLED Stealth", "Cyber Mint", "Solar Gold"],
+        skyLooks: ["Deep Space Starfield", "Aurora Borealis", "Neon Synth Sunset", "Crimson Nebula", "OLED Pitch Black"],
       });
+    case "sky_arenas":
+      return r(["Beckwith Park", "Champions Field", "DFH Stadium", "Mannfield", "Neo Tokyo", "Urban Central"].map((name) => ({ file: `${name}.upk`, name })));
+    case "sky_look_image":
+    case "import_image":
+      return r("preview-image");
     case "presets_list":
       return r([
-        { id: "a", name: "Night shift", updated: Date.now() / 1000 - 3600, swaps: 4, decals: 1, hasBall: true, hasHud: true, map: null, plugins: 3, acPacks: 1, cover: null },
-        { id: "b", name: "Tournament clean", updated: Date.now() / 1000 - 86400 * 3, swaps: 2, decals: 0, hasBall: false, hasHud: true, map: null, plugins: null, acPacks: null, cover: null },
+        { id: "a", name: "Night shift", updated: Date.now() / 1000 - 3600, swaps: 4, decals: 1, hasBall: true, hasHud: true, pictures: 1, skies: 1, hasLoading: false, map: null, plugins: 3, acPacks: 1, cover: null },
+        { id: "b", name: "Tournament clean", updated: Date.now() / 1000 - 86400 * 3, swaps: 2, decals: 0, hasBall: false, hasHud: true, pictures: 0, skies: 0, hasLoading: false, map: null, plugins: null, acPacks: null, cover: null },
       ]);
     case "plugins_installed":
       return r([

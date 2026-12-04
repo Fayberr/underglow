@@ -14,6 +14,9 @@ function describe(p: PresetSummary): string {
   if (p.decals) parts.push(plural(p.decals, "decal"));
   if (p.hasBall) parts.push("ball");
   if (p.hasHud) parts.push("boost meter");
+  if (p.pictures) parts.push(plural(p.pictures, "picture"));
+  if (p.skies) parts.push(plural(p.skies, "sky", "skies"));
+  if (p.hasLoading) parts.push("loading screen");
   if (p.map) parts.push(p.map);
   if (p.plugins != null) parts.push(plural(p.plugins, "plugin"));
   if (p.acPacks != null) parts.push(plural(p.acPacks, "pack"));

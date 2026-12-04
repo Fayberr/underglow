@@ -1,16 +1,23 @@
 //! A setup is everything the player wants changed: item swaps, custom decals, ball, boost meter,
-//! a Workshop map, BakkesMod plugins and AlphaConsole packs. The active setup is the source of truth;
+//! own pictures (banners, borders, flags, loading screens, arena skies), a Workshop map,
+//! BakkesMod plugins and AlphaConsole packs. The active setup is the source of truth;
 //! the game folder is only a copy of it, which lets "Play Online" restore the originals and
 //! "Play Offline" put the whole setup back in one step.
 
 use crate::assets;
 use crate::game::Install;
 use crate::journal::Journal;
+use image::{imageops::FilterType, DynamicImage, RgbaImage};
 use rl_swapper::custom_studio::{
-    inject_alphaconsole_decal_with_options, AlphaConsoleBallPack, AlphaConsoleDecalPack,
+    inject_alphaconsole_decal_with_options, inject_custom_banner, inject_custom_pfp, AlphaConsoleBallPack,
+    AlphaConsoleDecalPack,
 };
 use rl_swapper::mesh_3d::DecalPaintFinish;
-use rl_swapper::studio_builders::{build_custom_hud, inject_custom_ball_all_modes, HudStudioConfig};
+use rl_swapper::studio_builders::{
+    build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
+    inject_custom_sky_batch, inject_custom_sky_into_arena, inject_custom_splash_bmp, list_sky_arenas,
+    HudStudioConfig, RL_FLAG_ASPECT,
+};
 use rl_swapper::upk_engine::{
     official_paints, swap_item_packages_with_options, CatalogItem, PaintColorSpec,
 };
@@ -56,6 +63,47 @@ pub struct BallOp {
     pub all_modes: bool,
 }
 
+/// Your own picture on an item you own: a player banner, an avatar border or an antenna flag.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PictureOp {
+    /// The item you have equipped. Its picture is replaced.
+    pub item_id: i64,
+    pub image: String,
+}
+
+/// Which arenas a sky goes into when it is not meant for one in particular.
+pub const ALL_ARENAS: &str = "*";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkyOp {
+    /// Arena file name, or `ALL_ARENAS`. A single arena wins over the entry for all of them.
+    pub arena: String,
+    /// A 360 degree picture, twice as wide as it is tall.
+    pub image: String,
+    #[serde(default = "full")]
+    pub brightness: f32,
+    #[serde(default)]
+    pub hide_clouds: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadingOp {
+    pub image: String,
+    /// Also replace the picture shown for each arena while it loads.
+    #[serde(default)]
+    pub map_screens: bool,
+    /// Also replace the window shown while the game starts.
+    #[serde(default)]
+    pub startup: bool,
+}
+
+fn full() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MapOp {
@@ -78,6 +126,12 @@ pub struct Setup {
     pub ball: Option<BallOp>,
     #[serde(default)]
     pub hud: Option<HudStudioConfig>,
+    #[serde(default)]
+    pub pictures: Vec<PictureOp>,
+    #[serde(default)]
+    pub skies: Vec<SkyOp>,
+    #[serde(default)]
+    pub loading: Option<LoadingOp>,
     #[serde(default)]
     pub map: Option<MapOp>,
     /// BakkesMod plugins to keep enabled. `None` leaves plugins as they are.
@@ -121,13 +175,23 @@ impl Setup {
             + usize::from(self.ball.is_some())
             + usize::from(self.hud.is_some())
             + usize::from(self.map.is_some())
+            + self.pictures.len()
+            + self.skies.len()
+            + usize::from(self.loading.is_some())
+    }
+    /// Every image reference, so imports can point them at the stored copies.
+    pub fn images_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.decals
+            .iter_mut()
+            .map(|d| &mut d.image)
+            .chain(self.ball.iter_mut().map(|b| &mut b.image))
+            .chain(self.pictures.iter_mut().map(|p| &mut p.image))
+            .chain(self.skies.iter_mut().map(|s| &mut s.image))
+            .chain(self.loading.iter_mut().map(|l| &mut l.image))
     }
     /// Every image this setup needs.
     pub fn asset_ids(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.decals.iter().map(|d| d.image.clone()).collect();
-        if let Some(b) = &self.ball {
-            v.push(b.image.clone());
-        }
+        let mut v: Vec<String> = self.clone().images_mut().map(|s| s.clone()).collect();
         v.sort();
         v.dedup();
         v
@@ -257,6 +321,75 @@ pub fn apply_map(install: &Install, journal: &mut Journal, op: &MapOp) -> OpResu
     })
 }
 
+/// Fills `w` by `h` without stretching: scales to cover, then trims what hangs over.
+pub fn cover(img: RgbaImage, w: u32, h: u32) -> RgbaImage {
+    DynamicImage::ImageRgba8(img).resize_to_fill(w, h, FilterType::Lanczos3).to_rgba8()
+}
+
+pub fn apply_picture(install: &Install, journal: &mut Journal, catalog: &[CatalogItem], op: &PictureOp) -> OpResult {
+    let target = match find(catalog, op.item_id) {
+        Ok(t) => t.clone(),
+        Err(e) => return OpResult { label: "Own picture".into(), ok: false, message: e },
+    };
+    let label = format!("Own picture on {}", target.product);
+    run_op(install, journal, &label, || {
+        let img = assets::load(&op.image)?;
+        match target.slot.as_str() {
+            "Player Banner" => inject_custom_banner(&install.cooked, &target.asset_package, &cover(img, 420, 100)),
+            "Avatar Border" => inject_custom_pfp(&install.cooked, &target.asset_package, &cover(img, 512, 512)),
+            "Antenna" => {
+                let width = (512.0 * RL_FLAG_ASPECT).round() as u32;
+                inject_custom_antenna_flag(&install.cooked, &target, &cover(img, width, 512))
+            }
+            other => Err(format!("{other} items cannot take a picture")),
+        }
+    })
+}
+
+pub fn apply_sky(install: &Install, journal: &mut Journal, op: &SkyOp) -> OpResult {
+    let arenas = list_sky_arenas(&install.cooked);
+    let wanted: Vec<(String, String)> = arenas
+        .into_iter()
+        .filter(|(_, file)| op.arena == ALL_ARENAS || file.eq_ignore_ascii_case(&op.arena))
+        .collect();
+    let label = match wanted.as_slice() {
+        [(title, _)] if op.arena != ALL_ARENAS => format!("Sky for {title}"),
+        _ => "Sky for every arena".to_string(),
+    };
+    run_op(install, journal, &label, || {
+        let img = assets::load(&op.image)?;
+        let brightness = op.brightness.clamp(0.2, 2.5);
+        // Only arena names found in the game folder reach the engine, never the text of a preset.
+        match wanted.as_slice() {
+            [] => Err("This arena is not in your game folder".into()),
+            [(_, file)] => inject_custom_sky_into_arena(&install.cooked, file, &img, brightness, op.hide_clouds),
+            many => {
+                let (done, skipped) =
+                    inject_custom_sky_batch(&install.cooked, many, &img, brightness, op.hide_clouds, |_, _, _| {})?;
+                for s in &skipped {
+                    crate::paths::log(&format!("sky skipped: {s}"));
+                }
+                if done.is_empty() {
+                    return Err(skipped.first().cloned().unwrap_or_else(|| "No arena took the sky".into()));
+                }
+                Ok(format!("Sky on {} arenas, {} could not take it", done.len(), skipped.len()))
+            }
+        }
+    })
+}
+
+pub fn apply_loading(install: &Install, journal: &mut Journal, op: &LoadingOp) -> OpResult {
+    run_op(install, journal, "Loading screen", || {
+        let img = assets::load(&op.image)?;
+        let target = if op.map_screens { "__ALL_MAP_IMAGES__" } else { "GFx_LoadingScreen_SF.upk" };
+        let (mut message, _) = inject_custom_loading_screen(&install.cooked, target, &cover(img.clone(), 1920, 1080))?;
+        if op.startup {
+            message = format!("{message}. {}", inject_custom_splash_bmp(&install.cooked, &cover(img, 512, 512))?);
+        }
+        Ok(message)
+    })
+}
+
 /// Writes every game-file change in the setup. Callers restore originals first for a clean replay.
 pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
     install: &Install,
@@ -287,6 +420,20 @@ pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
     }
     if let Some(h) = &setup.hud {
         let r = apply_hud(install, journal, h);
+        step(r, &mut rep, &mut done);
+    }
+    for p in &setup.pictures {
+        let r = apply_picture(install, journal, catalog, p);
+        step(r, &mut rep, &mut done);
+    }
+    // The sky for every arena goes first, so a single arena's own sky wins.
+    let (everywhere, single): (Vec<&SkyOp>, Vec<&SkyOp>) = setup.skies.iter().partition(|s| s.arena == ALL_ARENAS);
+    for sky in everywhere.into_iter().chain(single) {
+        let r = apply_sky(install, journal, sky);
+        step(r, &mut rep, &mut done);
+    }
+    if let Some(l) = &setup.loading {
+        let r = apply_loading(install, journal, l);
         step(r, &mut rep, &mut done);
     }
     if let Some(m) = &setup.map {
@@ -326,6 +473,36 @@ mod tests {
         assert_eq!(s.version, SETUP_VERSION);
         assert_eq!(s.swaps[0].paint, None);
         assert!(s.plugins.is_none());
+    }
+
+    #[test]
+    fn pictures_skies_and_loading_count_and_keep_their_images() {
+        let mut s = Setup::default();
+        s.pictures.push(PictureOp { item_id: 1, image: "p".into() });
+        s.skies.push(SkyOp { arena: ALL_ARENAS.into(), image: "s".into(), brightness: 1.0, hide_clouds: false });
+        s.loading = Some(LoadingOp { image: "l".into(), map_screens: true, startup: false });
+        assert_eq!(s.game_change_count(), 3);
+        assert_eq!(s.asset_ids(), vec!["l".to_string(), "p".to_string(), "s".to_string()]);
+        for image in s.images_mut() {
+            *image = "x".into();
+        }
+        assert_eq!(s.asset_ids(), vec!["x".to_string()]);
+        let old: Setup = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
+        assert!(old.pictures.is_empty() && old.skies.is_empty() && old.loading.is_none());
+    }
+
+    #[test]
+    fn cover_fills_the_frame_without_stretching() {
+        let mut img = RgbaImage::from_pixel(200, 100, image::Rgba([255, 0, 0, 255]));
+        for y in 0..100 {
+            for x in 50..150 {
+                img.put_pixel(x, y, image::Rgba([0, 255, 0, 255]));
+            }
+        }
+        let out = cover(img, 64, 64);
+        assert_eq!(out.dimensions(), (64, 64));
+        assert!(out.get_pixel(32, 32).0[1] > 200);
+        assert!(out.get_pixel(1, 32).0[1] > 200, "the red sides are trimmed, not squeezed in");
     }
 
     #[test]

@@ -9,6 +9,8 @@ import { PluginsPage } from "./pages/Plugins";
 import { PacksPage } from "./pages/Packs";
 import { PresetsPage } from "./pages/Presets";
 import { SettingsPage } from "./pages/Settings";
+import { PicturesPage } from "./pages/Pictures";
+import { SkiesPage } from "./pages/Skies";
 
 export function App() {
   const { st, page } = useApp();
@@ -28,6 +30,10 @@ export function App() {
           <BallPage />
         ) : page === "boost" ? (
           <BoostPage />
+        ) : page === "pictures" ? (
+          <PicturesPage />
+        ) : page === "skies" ? (
+          <SkiesPage />
         ) : page === "maps" ? (
           <MapsPage />
         ) : page === "plugins" ? (

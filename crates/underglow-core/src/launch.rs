@@ -416,6 +416,7 @@ fn apply_setup<P: FnMut(usize, usize, &str)>(
     progress: P,
     out: &mut PlayOutcome,
 ) {
+    crate::paths::drop_outdated_originals(&install.build_fingerprint());
     let rep = apply_game_changes(install, journal, catalog, setup, progress);
     if rep.failed() > 0 {
         out.notes.push(format!("{} change(s) could not be applied. Details are in the activity list.", rep.failed()));

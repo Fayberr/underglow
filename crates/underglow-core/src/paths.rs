@@ -3,7 +3,7 @@
 //! Windows: `%LOCALAPPDATA%\Underglow`. Tests and other OSes: `UNDERGLOW_HOME` or a temp folder.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
@@ -37,6 +37,25 @@ fn sub(name: &str) -> PathBuf {
 pub fn engine_dir() -> PathBuf {
     sub("engine")
 }
+/// The engine keeps its own copy of every original it has seen and prefers it over the game
+/// folder. After a game update those copies are old, so they are thrown away.
+pub fn drop_outdated_originals(build: &str) {
+    drop_outdated_originals_in(&engine_dir(), build);
+}
+
+fn drop_outdated_originals_in(engine: &Path, build: &str) {
+    let marker = engine.join("originals-build.txt");
+    if fs::read_to_string(&marker).ok().as_deref() == Some(build) {
+        return;
+    }
+    let vault = engine.join("Backups").join("Pristine Vault");
+    if vault.is_dir() && fs::remove_dir_all(&vault).is_err() {
+        return;
+    }
+    let _ = fs::create_dir_all(engine);
+    let _ = fs::write(marker, build);
+}
+
 /// Content-addressed images used by setups (decals, balls).
 pub fn assets_dir() -> PathBuf {
     sub("assets")
@@ -75,5 +94,27 @@ pub fn log(line: &str) {
         .unwrap_or(0);
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(log_file()) {
         let _ = writeln!(f, "[{ts}] {line}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_originals_are_dropped_only_after_a_game_update() {
+        let t = tempfile::tempdir().unwrap();
+        let vault = t.path().join("Backups").join("Pristine Vault");
+        let copy = vault.join("A_SF.upk");
+        let put = || {
+            fs::create_dir_all(&vault).unwrap();
+            fs::write(&copy, b"o").unwrap();
+        };
+        drop_outdated_originals_in(t.path(), "1");
+        put();
+        drop_outdated_originals_in(t.path(), "1");
+        assert!(copy.exists());
+        drop_outdated_originals_in(t.path(), "2");
+        assert!(!copy.exists());
     }
 }

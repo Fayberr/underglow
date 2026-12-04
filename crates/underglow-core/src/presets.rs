@@ -34,6 +34,9 @@ pub struct PresetSummary {
     pub decals: usize,
     pub has_ball: bool,
     pub has_hud: bool,
+    pub pictures: usize,
+    pub skies: usize,
+    pub has_loading: bool,
     pub map: Option<String>,
     pub plugins: Option<usize>,
     pub ac_packs: Option<usize>,
@@ -51,6 +54,9 @@ impl Preset {
             decals: self.setup.decals.len(),
             has_ball: self.setup.ball.is_some(),
             has_hud: self.setup.hud.is_some(),
+            pictures: self.setup.pictures.len(),
+            skies: self.setup.skies.len(),
+            has_loading: self.setup.loading.is_some(),
             map: self.setup.map.as_ref().map(|m| m.name.clone()),
             plugins: self.setup.plugins.as_ref().map(Vec::len),
             ac_packs: self.setup.ac_packs.as_ref().map(Vec::len),
@@ -142,6 +148,15 @@ pub fn code_omits(setup: &Setup) -> Vec<&'static str> {
     if setup.ball.is_some() {
         v.push("custom ball");
     }
+    if !setup.pictures.is_empty() {
+        v.push("banner, border and flag pictures");
+    }
+    if !setup.skies.is_empty() {
+        v.push("arena skies");
+    }
+    if setup.loading.is_some() {
+        v.push("loading screen");
+    }
     v
 }
 
@@ -149,6 +164,9 @@ pub fn to_code(setup: &Setup) -> Result<String, String> {
     let mut s = setup.clone();
     s.decals.clear();
     s.ball = None;
+    s.pictures.clear();
+    s.skies.clear();
+    s.loading = None;
     let json = serde_json::to_vec(&s).map_err(|e| e.to_string())?;
     let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
     enc.write_all(&json).map_err(|e| e.to_string())?;
@@ -213,14 +231,9 @@ pub fn import_file(src: &Path) -> Result<Preset, String> {
         }
     }
     let mut p = preset.ok_or("The preset file has no preset.json")?;
-    for d in &mut p.setup.decals {
-        if let Some((_, n)) = remap.iter().find(|(o, _)| *o == d.image) {
-            d.image = n.clone();
-        }
-    }
-    if let Some(b) = &mut p.setup.ball {
-        if let Some((_, n)) = remap.iter().find(|(o, _)| *o == b.image) {
-            b.image = n.clone();
+    for image in p.setup.images_mut() {
+        if let Some((_, n)) = remap.iter().find(|(o, _)| o == image) {
+            *image = n.clone();
         }
     }
     save(&p.name, &p.setup, None)

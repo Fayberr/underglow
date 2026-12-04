@@ -85,13 +85,16 @@ export function setupSummary(s: Setup): string {
   if (s.decals.length) parts.push(plural(s.decals.length, "decal"));
   if (s.ball) parts.push("ball");
   if (s.hud) parts.push("boost meter");
+  if (s.pictures.length) parts.push(plural(s.pictures.length, "picture"));
+  if (s.skies.length) parts.push(plural(s.skies.length, "sky", "skies"));
+  if (s.loading) parts.push("loading screen");
   if (s.map) parts.push("map");
   if (!parts.length) return "No changes yet";
   return parts.join(", ");
 }
 
 export const gameChangeCount = (s: Setup) =>
-  s.swaps.length + s.decals.length + (s.ball ? 1 : 0) + (s.hud ? 1 : 0) + (s.map ? 1 : 0);
+  s.swaps.length + s.decals.length + s.pictures.length + s.skies.length + (s.ball ? 1 : 0) + (s.hud ? 1 : 0) + (s.loading ? 1 : 0) + (s.map ? 1 : 0);
 
 export function matches(item: Item, q: string): boolean {
   if (!q) return true;

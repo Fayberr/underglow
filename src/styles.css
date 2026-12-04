@@ -556,3 +556,30 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; line-height
 
 /* Shown for a moment before the interface loads. */
 .boot { height: 100%; display: grid; place-items: center; margin: 0; font-stretch: var(--wide); font-weight: 760; font-size: 15px; color: var(--faint); }
+
+/* ── Own pictures and skies ────────────────────────────────────────────── */
+
+.stage .shape { position: relative; z-index: 1; overflow: hidden; background: #101013; animation: settle 260ms var(--ease) both; }
+.stage .shape img { width: 100%; height: 100%; object-fit: cover; animation: none; }
+.stage .shape.banner { width: 90%; aspect-ratio: 21 / 5; border-radius: 6px; }
+.stage .shape.avatar { width: 56%; aspect-ratio: 1; border-radius: 6px; }
+.stage .shape.flag { width: 68%; aspect-ratio: 1464 / 1024; border-left: 4px solid #8d8d95; }
+
+.screen-preview { position: relative; aspect-ratio: 16 / 9; max-width: 900px; border-radius: 14px; border: 1px solid var(--line-soft); background: #101013; overflow: hidden; display: grid; place-items: center; }
+.screen-preview img { width: 100%; height: 100%; object-fit: cover; }
+.screen-preview i { position: absolute; left: 4%; right: 4%; bottom: 6%; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.35); }
+
+.panorama { aspect-ratio: 4 / 3; flex: none; border-radius: 14px; border: 1px solid var(--line-soft); background: #101013 0 50% / auto 100% repeat-x; display: grid; place-items: center; cursor: grab; touch-action: none; }
+.panorama:active { cursor: grabbing; }
+
+.chip.text { padding: 0 14px; }
+.chip:disabled { opacity: 0.5; cursor: default; }
+button.plain { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+
+/* Short windows: tighter navigation so every section stays reachable. */
+.rail { overflow-y: auto; scrollbar-width: none; }
+.rail::-webkit-scrollbar { display: none; }
+.rail-btn { flex: none; }
+@media (max-height: 820px) {
+  .rail-btn { padding: 5px 2px 4px; gap: 2px; }
+}

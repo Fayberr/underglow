@@ -31,6 +31,32 @@ export interface BallOp {
   allModes: boolean;
 }
 
+export interface PictureOp {
+  itemId: number;
+  image: string;
+}
+
+export interface SkyOp {
+  arena: string;
+  image: string;
+  brightness: number;
+  hideClouds: boolean;
+}
+
+export interface LoadingOp {
+  image: string;
+  mapScreens: boolean;
+  startup: boolean;
+}
+
+/** The sky entry that counts for every arena without one of its own. */
+export const ALL_ARENAS = "*";
+
+export interface Arena {
+  file: string;
+  name: string;
+}
+
 export interface MapOp {
   libraryId: string;
   name: string;
@@ -59,6 +85,9 @@ export interface Setup {
   decals: DecalOp[];
   ball: BallOp | null;
   hud: HudConfig | null;
+  pictures: PictureOp[];
+  skies: SkyOp[];
+  loading: LoadingOp | null;
   map: MapOp | null;
   plugins: string[] | null;
   acPacks: string[] | null;
@@ -106,6 +135,7 @@ export interface EditorData {
   finishes: { id: string; label: string }[];
   hudPresets: HudConfig[];
   ballLooks: string[];
+  skyLooks: string[];
 }
 
 export interface RestoreReport {
@@ -187,6 +217,9 @@ export interface PresetSummary {
   decals: number;
   hasBall: boolean;
   hasHud: boolean;
+  pictures: number;
+  skies: number;
+  hasLoading: boolean;
   map: string | null;
   plugins: number | null;
   acPacks: number | null;
@@ -231,6 +264,9 @@ export const api = {
   ballLookImage: (name: string) => call<string>("ball_look_image", { name }),
   decalTemplate: (car: string) => call<string>("decal_template", { car }),
   ballTemplate: () => call<string>("ball_template"),
+  skyArenas: () => call<Arena[]>("sky_arenas"),
+  skyLookImage: (name: string) => call<string>("sky_look_image", { name }),
+  borderPreview: (itemId: number, image: string) => call<ArrayBuffer>("border_preview", { itemId, image }),
   saveAssetAs: (id: string, dest: string) => call<void>("save_asset_as", { id, dest }),
   carMesh: (car: string) => call<ArrayBuffer>("car_mesh", { car }),
   playOnline: () => call<PlayOutcome>("play_online"),
@@ -270,6 +306,9 @@ export const emptySetup = (): Setup => ({
   decals: [],
   ball: null,
   hud: null,
+  pictures: [],
+  skies: [],
+  loading: null,
   map: null,
   plugins: null,
   acPacks: null,

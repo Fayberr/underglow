@@ -12,12 +12,16 @@ use underglow_core::alphaconsole;
 use underglow_core::bakkes;
 use underglow_core::game::{self, Install};
 use underglow_core::journal::Journal;
+use underglow_core::rl_swapper::custom_studio::compose_pfp_with_border_preview;
 use underglow_core::launch::{self, OfflineOptions, OnlineOptions, PlayOutcome};
 use underglow_core::paths;
 use underglow_core::presets;
 use underglow_core::rl_swapper::icon_system::IconCacheManager;
 use underglow_core::rl_swapper::mesh_3d::{load_car_body_mesh, DecalPaintFinish};
-use underglow_core::rl_swapper::studio_builders::{generate_builtin_ball_look_for_cooked, HudStudioConfig, BUILTIN_BALL_LOOKS};
+use underglow_core::rl_swapper::studio_builders::{
+    generate_builtin_ball_look_for_cooked, generate_procedural_sky, list_sky_arenas, HudStudioConfig, BUILTIN_BALL_LOOKS,
+    SKY_PRESETS,
+};
 use underglow_core::rl_swapper::templates::{generate_ball_template, generate_decal_template_for_car};
 use underglow_core::rl_swapper::upk_engine::{load_catalog_items, official_paints, CatalogItem};
 use underglow_core::rl_swapper::workshop::{
@@ -25,7 +29,7 @@ use underglow_core::rl_swapper::workshop::{
     find_library_map_by_id_or_slug, import_workshop_file_or_zip, list_library_maps, OnlineWorkshopItem,
     WorkshopMapEntry,
 };
-use underglow_core::setup::Setup;
+use underglow_core::setup::{self, Setup};
 use underglow_core::{assets, util};
 
 // ── State ───────────────────────────────────────────────────────────────────
@@ -269,6 +273,7 @@ struct EditorData {
     finishes: Vec<Finish>,
     hud_presets: Vec<HudStudioConfig>,
     ball_looks: Vec<&'static str>,
+    sky_looks: Vec<&'static str>,
 }
 
 #[tauri::command]
@@ -278,6 +283,7 @@ fn editor_data() -> EditorData {
         finishes: DecalPaintFinish::ALL.iter().map(|f| Finish { id: f.id(), label: f.label() }).collect(),
         hud_presets: HudStudioConfig::PRESETS.iter().map(|n| HudStudioConfig::preset(n)).collect(),
         ball_looks: BUILTIN_BALL_LOOKS.to_vec(),
+        sky_looks: SKY_PRESETS.to_vec(),
     }
 }
 
@@ -313,6 +319,49 @@ async fn ball_template(app: AppHandle) -> Result<String, String> {
     blocking(app, move |_, st| {
         let cooked = st.install().map(|i| i.cooked);
         assets::store_image(&generate_ball_template(cooked.as_deref()))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct Arena {
+    file: String,
+    name: String,
+}
+
+/// Arenas in this install that have a sky we know how to find.
+#[tauri::command]
+async fn sky_arenas(app: AppHandle) -> Result<Vec<Arena>, String> {
+    blocking(app, |_, st| {
+        let mut v: Vec<Arena> = st
+            .install()
+            .map(|i| list_sky_arenas(&i.cooked))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, file)| Arena { file, name })
+            .collect();
+        v.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(v)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sky_look_image(app: AppHandle, name: String) -> Result<String, String> {
+    blocking(app, move |_, _| assets::store_image(&generate_procedural_sky(&name, 2048, 1024))).await
+}
+
+/// A picture inside the avatar border it will go into, drawn from the game's own border art.
+#[tauri::command]
+async fn border_preview(app: AppHandle, item_id: i64, image: String) -> Result<tauri::ipc::Response, String> {
+    blocking(app, move |_, st| {
+        let install = need_install(st)?;
+        let cat = st.catalog();
+        let item = cat.items.iter().find(|i| i.id == item_id).ok_or("That border is not in the catalog")?;
+        let picture = setup::cover(assets::load(&image)?, 512, 512);
+        let preview = compose_pfp_with_border_preview(&install.cooked, &item.asset_package, Some(&picture))
+            .ok_or("The art of this border could not be read")?;
+        Ok(tauri::ipc::Response::new(assets::encode_png(&preview)?))
     })
     .await
 }
@@ -748,6 +797,9 @@ pub fn run() {
             ball_look_image,
             decal_template,
             ball_template,
+            sky_arenas,
+            sky_look_image,
+            border_preview,
             save_asset_as,
             car_mesh,
             play_online,

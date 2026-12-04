@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Bookmark, Boxes, Brush, CheckCircle2, Gauge, Layers, Map as MapIcon, Minus, Plug, RotateCcw, Settings, Square,
+  Bookmark, Boxes, Brush, CheckCircle2, CloudSun, Gauge, Image as ImageIcon, Layers, Map as MapIcon, Minus, Plug, RotateCcw, Settings, Square,
   Volleyball, X, XCircle, Info, LoaderCircle
 } from "lucide-react";
 import { api, EPIC_MUST_CLOSE, inTauri, listen, type PlayOutcome } from "../api";
@@ -40,6 +40,8 @@ const NAV: { page: Page; label: string; icon: typeof Boxes }[] = [
   { page: "decals", label: "Decals", icon: Brush },
   { page: "ball", label: "Ball", icon: Volleyball },
   { page: "boost", label: "Boost", icon: Gauge },
+  { page: "pictures", label: "Pictures", icon: ImageIcon },
+  { page: "skies", label: "Skies", icon: CloudSun },
   { page: "maps", label: "Maps", icon: MapIcon },
   { page: "plugins", label: "Plugins", icon: Plug },
   { page: "packs", label: "Packs", icon: Layers },
@@ -51,6 +53,8 @@ export function Rail() {
   const badge: Partial<Record<Page, number>> = {
     items: setup.swaps.length,
     decals: setup.decals.length,
+    pictures: setup.pictures.length,
+    skies: setup.skies.length,
   };
   return (
     <nav className="rail glass" aria-label="Sections">
