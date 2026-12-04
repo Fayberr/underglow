@@ -76,7 +76,7 @@ const state = (): AppStateDto => ({
     exe: "",
   },
   setup,
-  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true },
+  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, restoreAfterGame: false },
   activePreset: null,
   gameRunning: false,
   epicRunning: false,

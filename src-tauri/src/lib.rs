@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, Manager};
 use underglow_core::alphaconsole;
 use underglow_core::bakkes;
+use underglow_core::after_game::AfterGame;
 use underglow_core::game::{self, Install};
 use underglow_core::journal::Journal;
 use underglow_core::rl_swapper::custom_studio::compose_pfp_with_border_preview;
@@ -44,11 +45,13 @@ pub struct Settings {
     pub bakkes_exe: Option<PathBuf>,
     /// Download item icons the game files do not contain.
     pub online_icons: bool,
+    /// Put the original files back once the game Underglow started has closed.
+    pub restore_after_game: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { keep_swaps_online: false, start_bakkes_offline: true, bakkes_exe: None, online_icons: true }
+        Self { keep_swaps_online: false, start_bakkes_offline: true, bakkes_exe: None, online_icons: true, restore_after_game: false }
     }
 }
 
@@ -59,6 +62,8 @@ struct Persisted {
     setup: Setup,
     settings: Settings,
     active_preset: Option<String>,
+    /// Set while Underglow waits for the game to close so it can restore.
+    after_game: Option<AfterGame>,
 }
 
 pub struct AppState {
@@ -91,6 +96,21 @@ impl AppState {
     }
     pub(crate) fn online_icons(&self) -> bool {
         self.settings().online_icons
+    }
+    /// Starts or ends the wait for the game to close.
+    fn set_after_game(&self, watch: Option<AfterGame>) {
+        if let Ok(mut d) = self.data.lock() {
+            if d.after_game == watch {
+                return;
+            }
+            d.after_game = watch;
+        }
+        self.save();
+    }
+    /// After the game was started: wait for it to close, if the player asked for that.
+    fn watch_if_wanted(&self, out: &PlayOutcome, install: &Install) {
+        let wanted = self.settings().restore_after_game && out.launched && Journal::load().modified_count(install) > 0;
+        self.set_after_game(wanted.then(AfterGame::default));
     }
     pub(crate) fn catalog(&self) -> Arc<Catalog> {
         if let Some(c) = self.catalog.read().ok().and_then(|g| g.clone()) {
@@ -478,10 +498,13 @@ async fn play_online(app: AppHandle) -> Result<PlayOutcome, String> {
         let setup = st.setup();
         let cat = st.catalog();
         locked(st, || {
+            st.set_after_game(None);
             let mut j = Journal::load();
-            launch::play_online(&install, &mut j, &cat.items, &setup, &opts, |done, total, label| {
+            let out = launch::play_online(&install, &mut j, &cat.items, &setup, &opts, |done, total, label| {
                 let _ = app.emit("apply-progress", Progress { done, total, label: label.to_string() });
-            })
+            })?;
+            st.watch_if_wanted(&out, &install);
+            Ok(out)
         })
     })
     .await;
@@ -496,14 +519,17 @@ async fn play_offline(app: AppHandle) -> Result<PlayOutcome, String> {
         let setup = st.setup();
         let cat = st.catalog();
         locked(st, || {
+            st.set_after_game(None);
             let mut j = Journal::load();
             let opts = OfflineOptions {
                 start_bakkesmod: settings.start_bakkes_offline,
                 bakkes_exe: settings.bakkes_exe.as_deref(),
             };
-            launch::play_offline(&install, &mut j, &cat.items, &setup, &opts, |done, total, label| {
+            let out = launch::play_offline(&install, &mut j, &cat.items, &setup, &opts, |done, total, label| {
                 let _ = app.emit("apply-progress", Progress { done, total, label: label.to_string() });
-            })
+            })?;
+            st.watch_if_wanted(&out, &install);
+            Ok(out)
         })
     })
     .await;
@@ -514,7 +540,10 @@ async fn play_offline(app: AppHandle) -> Result<PlayOutcome, String> {
 async fn restore_originals(app: AppHandle) -> Result<PlayOutcome, String> {
     let result = blocking(app, |_, st| {
         let install = need_install(st)?;
-        locked(st, || launch::restore_originals(&install, &mut Journal::load()))
+        locked(st, || {
+            st.set_after_game(None);
+            launch::restore_originals(&install, &mut Journal::load())
+        })
     })
     .await;
     logged("restore_originals", result)
@@ -523,6 +552,38 @@ async fn restore_originals(app: AppHandle) -> Result<PlayOutcome, String> {
 #[tauri::command]
 async fn close_epic(app: AppHandle) -> Result<(), String> {
     logged("close_epic", blocking(app, |_, _| launch::close_epic()).await)
+}
+
+/// Waits for the game to close when asked to, then restores. Costs nothing while not waiting.
+fn watch_game(app: AppHandle) {
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let st = app.state::<AppState>();
+        let Some(mut watch) = st.data.lock().ok().and_then(|d| d.after_game) else { continue };
+        let Some(install) = st.install().filter(|_| st.settings().restore_after_game) else {
+            st.set_after_game(None);
+            continue;
+        };
+        if !watch.look(game::process_running("RocketLeague.exe")) {
+            st.set_after_game(Some(watch));
+            continue;
+        }
+        // Busy with another change: look again in a moment.
+        let Ok(_guard) = st.game_lock.try_lock() else { continue };
+        st.set_after_game(None);
+        let result = logged("restore after the game closed", launch::restore_originals(&install, &mut Journal::load()));
+        let (ok, message) = match result {
+            Ok(out) => (out.restore.as_ref().map_or(true, |r| r.is_clean()), out.message),
+            Err(e) => (false, e),
+        };
+        let _ = app.emit("auto-restored", AutoRestored { ok, message });
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct AutoRestored {
+    ok: bool,
+    message: String,
 }
 
 // ── Workshop maps ───────────────────────────────────────────────────────────
@@ -813,6 +874,8 @@ pub fn run() {
                 }
                 let _ = st.catalog();
             });
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch_game(handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

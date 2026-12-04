@@ -124,6 +124,12 @@ export function SettingsPage() {
                 </Notice>
               )}
               <Toggle
+                checked={s.restoreAfterGame}
+                onChange={(v) => void save({ restoreAfterGame: v })}
+                title="Restore originals when I close the game"
+                detail="After a game you started here, your original files come back by themselves. Underglow has to stay open."
+              />
+              <Toggle
                 checked={s.startBakkesOffline}
                 onChange={(v) => void save({ startBakkesOffline: v })}
                 title="Start BakkesMod with Play offline"

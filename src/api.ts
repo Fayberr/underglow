@@ -114,6 +114,7 @@ export interface Settings {
   startBakkesOffline: boolean;
   bakkesExe: string | null;
   onlineIcons: boolean;
+  restoreAfterGame: boolean;
 }
 
 export interface BakkesStatus {

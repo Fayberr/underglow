@@ -2,6 +2,7 @@
 //! and AlphaConsole pack management, and launching. The UPK engine itself lives in `rl_swapper`.
 //! Nothing here depends on Tauri, so it is unit tested on any OS.
 
+pub mod after_game;
 pub mod alphaconsole;
 pub mod assets;
 pub mod bakkes;

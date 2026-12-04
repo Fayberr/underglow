@@ -86,6 +86,19 @@ export function Dock() {
     return () => off?.();
   }, []);
 
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void listen<{ ok: boolean; message: string }>("auto-restored", (r) => {
+      toast(r.ok ? "ok" : "bad", r.ok ? "Originals restored after your game" : "Could not restore after your game", r.message);
+      void refresh();
+    }).then((f) => (gone ? f() : (off = f)));
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, [toast, refresh]);
+
   const [working, setWorking] = useState<"online" | "offline" | "restore" | null>(null);
 
   const modified = st?.modifiedFiles ?? 0;

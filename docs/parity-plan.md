@@ -13,7 +13,7 @@ No code is copied from any of them.
 | Own loading screen and startup window | Built, not yet seen in game |
 | Sound swaps, own sounds, muting | Built, not yet seen in game |
 | Two-tone paint and glow | Planned |
-| Put originals back by itself after the game closes | Planned |
+| Put originals back by itself after the game closes | Built, not yet tried on a real game |
 | Graphics presets | Planned |
 
 ## Phase 2: Rocket League's official Stats API
