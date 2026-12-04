@@ -28,13 +28,25 @@ Only the documented local feed (https://www.rocketleague.com/developer/stats-api
 | Overlay window during a match | Built, not yet seen over the game |
 | Own goal, save, demo, win and loss sounds | Built, not yet heard in game |
 | Fastest goal speed | Built (session and history) |
-| Input overlay | Not built: would need reading the controller, left for later |
-| Discord status | Needs a Discord application ID |
-| Ranks and MMR | Needs a third-party source, none checked yet |
+| Controller input in the overlay | Built (Xbox-style controllers; keyboards are not read) |
+| Discord status | Built, switched off until Underglow has a Discord application ID |
+| Ranks and MMR | Not built: the game's feed has no rank, and the sites that have one do not allow apps to read them without their permission |
 
-## Phase 3: not sure it can be done well
+## Phase 3: checked, not built
 
-Scoreboard and HUD colours, cube ball, team and arena colours, menu backgrounds, titles.
+Looked at the game's file list on 2026-12-04:
+
+- **Cube ball.** The ball is not its own file. It sits inside the game mode packages
+  (`GameInfo_*_SF.upk`) together with the rules of the mode, so a cube ball means rewriting the
+  game mode. Online the server would still play a round ball, so your screen would disagree with
+  the match. Ball pictures (already built) stay the safe way to change the ball.
+- **Menu background.** The main menu is its own map (`MENU_Main_p.upk`). An arena put in its
+  place has no spot for your car or the menu camera, so the menu would break. Not built.
+- **Scoreboard and HUD colours.** The scoreboard is a Flash file inside `GFX_HudMatchInfo_SF.upk`.
+  Recolouring it means editing that Flash file, which the engine cannot do yet. The boost meter,
+  which the engine can edit, is built.
+- **Titles.** Titles come from the game's servers while it runs. Changing what you see would need
+  changing the running game's memory, which is left out (see below).
 
 ## Left out on purpose
 
