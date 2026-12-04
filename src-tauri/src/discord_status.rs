@@ -8,12 +8,15 @@ use std::io::{Read, Write};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use underglow_core::discord::{self, Activity};
-use underglow_core::{game, stats, util};
+use underglow_core::{game, paths, stats, util};
 
 struct Conn {
     pipe: File,
     nonce: u64,
     app_id: String,
+    /// Ask for our own title. Switched off for this connection if Discord refuses it.
+    titled: bool,
+    logged: bool,
 }
 
 impl Conn {
@@ -23,29 +26,56 @@ impl Conn {
         }
         (0..10).find_map(|i| {
             let pipe = std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")).ok()?;
-            let mut c = Self { pipe, nonce: 0, app_id: app_id.to_string() };
-            c.send(&discord::handshake(app_id)).ok()?;
+            let mut c = Self { pipe, nonce: 0, app_id: app_id.to_string(), titled: true, logged: false };
+            let (op, body) = c.send(&discord::handshake(app_id)).ok()?;
+            if op == discord::OP_CLOSE {
+                paths::log(&format!("Discord closed the connection: {}", String::from_utf8_lossy(&body)));
+                return None;
+            }
             Some(c)
         })
     }
 
-    /// Sends one message and reads Discord's reply, which it always sends.
-    fn send(&mut self, msg: &[u8]) -> std::io::Result<()> {
+    /// Sends one message and reads Discord's reply, which it always sends: (opcode, body).
+    fn send(&mut self, msg: &[u8]) -> std::io::Result<(u32, Vec<u8>)> {
         self.pipe.write_all(msg)?;
         let mut head = [0u8; 8];
         self.pipe.read_exact(&mut head)?;
-        let (_, len) = discord::header(head);
+        let (op, len) = discord::header(head);
         if len > 1 << 20 {
             return Err(std::io::Error::other("reply too large"));
         }
         let mut body = vec![0u8; len];
-        self.pipe.read_exact(&mut body)
+        self.pipe.read_exact(&mut body)?;
+        Ok((op, body))
     }
 
+    /// An error means the connection is gone. A refused status is only logged, so it is not retried every few seconds.
     fn set(&mut self, a: Option<&Activity>, started: u64) -> std::io::Result<()> {
-        self.nonce += 1;
-        let msg = discord::set_activity(std::process::id(), a, started, self.nonce);
-        self.send(&msg)
+        loop {
+            self.nonce += 1;
+            let msg = discord::set_activity(std::process::id(), a, started, self.nonce, self.titled);
+            let (op, body) = self.send(&msg)?;
+            if op == discord::OP_CLOSE {
+                return Err(std::io::Error::other("Discord closed the connection"));
+            }
+            match discord::answer(&body) {
+                Ok(title) => {
+                    if a.is_some() && !self.logged {
+                        self.logged = true;
+                        paths::log(&format!("Discord status is on, title: {}", title.as_deref().unwrap_or("not said")));
+                    }
+                    return Ok(());
+                }
+                Err(why) => {
+                    paths::log(&format!("Discord refused the status: {why}"));
+                    // Once more without our own title.
+                    if !std::mem::take(&mut self.titled) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
     }
 }
 

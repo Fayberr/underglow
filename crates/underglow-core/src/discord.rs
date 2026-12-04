@@ -25,8 +25,17 @@ pub fn app_id(own: &str) -> Option<String> {
     }
 }
 
+/// The title of the status ("Playing ..."), asked for in place of the application's name.
+pub const TITLE: &str = "Rocket League with Underglow";
+/// Where the button on the status leads.
+pub const SITE: &str = "https://underglow.fayber.dev";
+/// The picture on the status. Discord fetches it itself.
+pub const IMAGE: &str = "https://underglow.fayber.dev/presence.png";
+
 pub const OP_HANDSHAKE: u32 = 0;
 pub const OP_FRAME: u32 = 1;
+/// Discord is ending the connection, for example because it does not know the application.
+pub const OP_CLOSE: u32 = 2;
 
 pub fn frame(op: u32, body: &Value) -> Vec<u8> {
     let data = body.to_string().into_bytes();
@@ -79,9 +88,19 @@ pub fn activity(live: Option<&Live>, playlist: Option<&str>, session: &Session) 
     }
 }
 
-pub fn set_activity(pid: u32, a: Option<&Activity>, started: u64, nonce: u64) -> Vec<u8> {
+/// `titled` asks for [`TITLE`]; without it Discord shows the application's name.
+pub fn set_activity(pid: u32, a: Option<&Activity>, started: u64, nonce: u64, titled: bool) -> Vec<u8> {
     let activity = a.map(|a| {
-        let mut v = json!({ "details": a.details, "timestamps": { "start": started } });
+        let mut v = json!({
+            "details": a.details,
+            "timestamps": { "start": started },
+            "assets": { "large_image": IMAGE, "large_text": "Underglow" },
+            // Discord shows buttons to other people only, never to the player.
+            "buttons": [{ "label": "Get Underglow", "url": SITE }],
+        });
+        if titled {
+            v["name"] = json!(TITLE);
+        }
         // Discord rejects a status line shorter than two characters.
         if a.state.chars().count() >= 2 {
             v["state"] = json!(a.state);
@@ -92,6 +111,15 @@ pub fn set_activity(pid: u32, a: Option<&Activity>, started: u64, nonce: u64) ->
         OP_FRAME,
         &json!({ "cmd": "SET_ACTIVITY", "args": { "pid": pid, "activity": activity }, "nonce": nonce.to_string() }),
     )
+}
+
+/// Reads Discord's answer to a status: the title it will show (when it says), or why it refused.
+pub fn answer(body: &[u8]) -> Result<Option<String>, String> {
+    let v: Value = serde_json::from_slice(body).map_err(|e| e.to_string())?;
+    if v["evt"] == "ERROR" {
+        return Err(v["data"]["message"].as_str().unwrap_or("no reason given").to_string());
+    }
+    Ok(v["data"]["name"].as_str().map(str::to_string))
 }
 
 #[cfg(test)]
@@ -131,8 +159,31 @@ mod tests {
         assert_eq!(a.state, "2:1, Session 3 W, 1 L");
         let menus = activity(None, None, &Session::default());
         assert_eq!(menus.details, "In the menus");
-        let body: Value = serde_json::from_slice(&set_activity(7, Some(&menus), 10, 1)[8..]).unwrap();
+        let body: Value = serde_json::from_slice(&set_activity(7, Some(&menus), 10, 1, true)[8..]).unwrap();
         assert!(body["args"]["activity"].get("state").is_none());
         assert_eq!(body["args"]["pid"], 7);
+    }
+
+    #[test]
+    fn status_carries_title_picture_and_button() {
+        let menus = activity(None, None, &Session::default());
+        let sent = |titled| -> Value { serde_json::from_slice(&set_activity(7, Some(&menus), 10, 1, titled)[8..]).unwrap() };
+        let a = &sent(true)["args"]["activity"];
+        assert_eq!(a["name"], TITLE);
+        assert_eq!(a["assets"]["large_image"], IMAGE);
+        assert_eq!(a["buttons"], json!([{ "label": "Get Underglow", "url": SITE }]));
+        // Discord's limit for a button label.
+        assert!(a["buttons"][0]["label"].as_str().unwrap().len() <= 32);
+        assert!(sent(false)["args"]["activity"].get("name").is_none());
+        // Clearing the status sends no activity at all.
+        let cleared: Value = serde_json::from_slice(&set_activity(7, None, 0, 2, true)[8..]).unwrap();
+        assert!(cleared["args"]["activity"].is_null());
+    }
+
+    #[test]
+    fn answers_say_what_is_shown_or_why_not() {
+        assert_eq!(answer(br#"{"cmd":"SET_ACTIVITY","data":{"name":"Underglow"},"evt":null}"#), Ok(Some("Underglow".into())));
+        assert_eq!(answer(br#"{"cmd":"SET_ACTIVITY","data":null,"evt":null}"#), Ok(None));
+        assert_eq!(answer(br#"{"cmd":"SET_ACTIVITY","data":{"code":4000,"message":"no"},"evt":"ERROR"}"#), Err("no".into()));
     }
 }

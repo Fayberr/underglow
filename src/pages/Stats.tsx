@@ -220,7 +220,7 @@ export function StatsPage() {
             onChange={(v) => void save({ discordStatus: v })}
             disabled={!s.matchStats || !discordReady}
             title="Show the match as your Discord status"
-            detail="Friends see the playlist, arena, score and your session record. Needs the Discord app running on this PC."
+            detail="Friends see “Playing Rocket League with Underglow”, the arena, score, your session record and a button to the Underglow website. Needs the Discord app running on this PC."
           />
           {!st.discordBuiltIn && <DiscordId value={s.discordAppId} onSave={(id) => void save({ discordAppId: id, discordStatus: id !== "" })} />}
           {feedOff && (

@@ -33,7 +33,7 @@ Only the documented local feed (https://www.rocketleague.com/developer/stats-api
 | Own goal, save, demo, win and loss sounds | Built, not yet heard in game |
 | Fastest goal speed | Built (session and history) |
 | Controller input in the overlay | Built (Xbox-style controllers; keyboards are not read) |
-| Discord status | Built. Uses Underglow's own Discord application; the player only switches it on, on the Stats page |
+| Discord status | Built (Rich Presence). Uses Underglow's own Discord application, with its title, picture and a website button; the player only switches it on, on the Stats page |
 | Ranks and MMR | Not built: the game's feed has no rank, and the sites that have one do not allow apps to read them without their permission |
 
 ## Phase 3: checked, not built
