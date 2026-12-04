@@ -22,11 +22,13 @@ Only the documented local feed (https://www.rocketleague.com/developer/stats-api
 
 | Feature | State |
 | --- | --- |
-| Switch the feed on from the app | Planned |
-| Session stats and match history | Planned |
-| Overlay window during a match | Planned |
-| Own goal and event sounds | Planned |
-| Goal speed and input overlay | Planned |
+| Switch the feed on from the app | Built (on most PCs it is already on, measured on one) |
+| Live score with boost for your own team | Built, format checked against a live online match |
+| Session stats and match history | Built, not yet tried through a full match |
+| Overlay window during a match | Built, not yet seen over the game |
+| Own goal, save, demo, win and loss sounds | Built, not yet heard in game |
+| Fastest goal speed | Built (session and history) |
+| Input overlay | Not built: would need reading the controller, left for later |
 | Discord status | Needs a Discord application ID |
 | Ranks and MMR | Needs a third-party source, none checked yet |
 
