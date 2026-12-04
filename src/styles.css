@@ -583,3 +583,8 @@ button.plain { background: none; border: 0; padding: 0; text-align: left; cursor
 @media (max-height: 820px) {
   .rail-btn { padding: 5px 2px 4px; gap: 2px; }
 }
+
+.bank-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.bank { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line-soft); color: var(--muted); text-align: left; cursor: pointer; }
+.bank .grow { flex: 1; min-width: 0; color: var(--text); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bank[aria-pressed="true"] { background: var(--raised-2); border-color: var(--line); }

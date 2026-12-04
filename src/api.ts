@@ -52,6 +52,21 @@ export interface LoadingOp {
 /** The sky entry that counts for every arena without one of its own. */
 export const ALL_ARENAS = "*";
 
+export type SoundTarget = { kind: "item"; itemId: number } | { kind: "bank"; file: string };
+
+export type SoundChange = { kind: "borrow"; itemId: number } | { kind: "file"; sound: string; name: string } | { kind: "mute" };
+
+export interface SoundOp {
+  target: SoundTarget;
+  change: SoundChange;
+}
+
+export interface SoundBank {
+  file: string;
+  label: string;
+  group: "announcer" | "crowd";
+}
+
 export interface Arena {
   file: string;
   name: string;
@@ -88,6 +103,7 @@ export interface Setup {
   pictures: PictureOp[];
   skies: SkyOp[];
   loading: LoadingOp | null;
+  sounds: SoundOp[];
   map: MapOp | null;
   plugins: string[] | null;
   acPacks: string[] | null;
@@ -220,6 +236,7 @@ export interface PresetSummary {
   pictures: number;
   skies: number;
   hasLoading: boolean;
+  sounds: number;
   map: string | null;
   plugins: number | null;
   acPacks: number | null;
@@ -267,6 +284,10 @@ export const api = {
   skyArenas: () => call<Arena[]>("sky_arenas"),
   skyLookImage: (name: string) => call<string>("sky_look_image", { name }),
   borderPreview: (itemId: number, image: string) => call<ArrayBuffer>("border_preview", { itemId, image }),
+  soundBanks: () => call<SoundBank[]>("sound_banks"),
+  importSound: (path: string) => call<{ id: string; seconds: number; name: string }>("import_sound", { path }),
+  ownSound: (id: string) => call<ArrayBuffer>("own_sound", { id }),
+  gameSound: (itemId: number | null, bank: string | null) => call<ArrayBuffer>("game_sound", { itemId, bank }),
   saveAssetAs: (id: string, dest: string) => call<void>("save_asset_as", { id, dest }),
   carMesh: (car: string) => call<ArrayBuffer>("car_mesh", { car }),
   playOnline: () => call<PlayOutcome>("play_online"),
@@ -309,6 +330,7 @@ export const emptySetup = (): Setup => ({
   pictures: [],
   skies: [],
   loading: null,
+    sounds: [],
   map: null,
   plugins: null,
   acPacks: null,

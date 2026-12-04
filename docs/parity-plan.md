@@ -11,7 +11,7 @@ No code is copied from any of them.
 | Own sky per arena, or one for every arena | Built, not yet seen in game |
 | Own picture on banners, avatar borders, antenna flags | Built, not yet seen in game |
 | Own loading screen and startup window | Built, not yet seen in game |
-| Sound swaps and own sounds | Planned |
+| Sound swaps, own sounds, muting | Built, not yet seen in game |
 | Two-tone paint and glow | Planned |
 | Put originals back by itself after the game closes | Planned |
 | Graphics presets | Planned |

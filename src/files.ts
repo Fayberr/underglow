@@ -5,6 +5,8 @@ import { inTauri } from "./api";
 
 export const IMAGE_FILTER = { name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tga", "dds"] };
 
+export const AUDIO_FILTER = { name: "Sounds", extensions: ["wav", "mp3", "ogg", "flac", "wem"] };
+
 export async function pickFile(title: string, filters: { name: string; extensions: string[] }[]): Promise<string | null> {
   if (!inTauri) return null;
   const r = await open({ title, multiple: false, directory: false, filters });

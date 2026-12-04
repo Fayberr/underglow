@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: ug: http://ug.localhost https://bakkesplugins.com https://*.bakkesplugins.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost ug: http://ug.localhost; worker-src 'self' blob:"
+      "csp": "default-src 'self'; img-src 'self' data: blob: ug: http://ug.localhost https://bakkesplugins.com https://*.bakkesplugins.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost ug: http://ug.localhost; media-src blob:; worker-src 'self' blob:"
     }
   },
   "bundle": {

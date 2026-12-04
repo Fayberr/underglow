@@ -60,6 +60,7 @@ let setup: Setup = {
   pictures: [],
   skies: [],
   loading: null,
+  sounds: [],
   map: null,
   plugins: null,
   acPacks: null,
@@ -118,6 +119,11 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
         ballLooks: ["High-Contrast Pro", "OLED Stealth", "Cyber Mint", "Solar Gold"],
         skyLooks: ["Deep Space Starfield", "Aurora Borealis", "Neon Synth Sunset", "Crimson Nebula", "OLED Pitch Black"],
       });
+    case "sound_banks":
+      return r([
+        ...["Announcer Default", "Announcer Hoops", "Announcer Rumble"].map((label) => ({ file: `VO_${label}.bnk`, label, group: "announcer" })),
+        ...["Stadium", "Neo Tokyo", "Menu", "Notifications"].map((label) => ({ file: `SFX_Amb_${label}.bnk`, label, group: "crowd" })),
+      ]);
     case "sky_arenas":
       return r(["Beckwith Park", "Champions Field", "DFH Stadium", "Mannfield", "Neo Tokyo", "Urban Central"].map((name) => ({ file: `${name}.upk`, name })));
     case "sky_look_image":
@@ -125,8 +131,8 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
       return r("preview-image");
     case "presets_list":
       return r([
-        { id: "a", name: "Night shift", updated: Date.now() / 1000 - 3600, swaps: 4, decals: 1, hasBall: true, hasHud: true, pictures: 1, skies: 1, hasLoading: false, map: null, plugins: 3, acPacks: 1, cover: null },
-        { id: "b", name: "Tournament clean", updated: Date.now() / 1000 - 86400 * 3, swaps: 2, decals: 0, hasBall: false, hasHud: true, pictures: 0, skies: 0, hasLoading: false, map: null, plugins: null, acPacks: null, cover: null },
+        { id: "a", name: "Night shift", updated: Date.now() / 1000 - 3600, swaps: 4, decals: 1, hasBall: true, hasHud: true, pictures: 1, skies: 1, hasLoading: false, sounds: 2, map: null, plugins: 3, acPacks: 1, cover: null },
+        { id: "b", name: "Tournament clean", updated: Date.now() / 1000 - 86400 * 3, swaps: 2, decals: 0, hasBall: false, hasHud: true, pictures: 0, skies: 0, hasLoading: false, sounds: 0, map: null, plugins: null, acPacks: null, cover: null },
       ]);
     case "plugins_installed":
       return r([

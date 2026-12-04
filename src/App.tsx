@@ -11,6 +11,7 @@ import { PresetsPage } from "./pages/Presets";
 import { SettingsPage } from "./pages/Settings";
 import { PicturesPage } from "./pages/Pictures";
 import { SkiesPage } from "./pages/Skies";
+import { SoundsPage } from "./pages/Sounds";
 
 export function App() {
   const { st, page } = useApp();
@@ -34,6 +35,8 @@ export function App() {
           <PicturesPage />
         ) : page === "skies" ? (
           <SkiesPage />
+        ) : page === "sounds" ? (
+          <SoundsPage />
         ) : page === "maps" ? (
           <MapsPage />
         ) : page === "plugins" ? (

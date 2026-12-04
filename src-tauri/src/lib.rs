@@ -30,6 +30,7 @@ use underglow_core::rl_swapper::workshop::{
     WorkshopMapEntry,
 };
 use underglow_core::setup::{self, Setup};
+use underglow_core::sounds::{self, Bank, Imported};
 use underglow_core::{assets, util};
 
 // ── State ───────────────────────────────────────────────────────────────────
@@ -362,6 +363,35 @@ async fn border_preview(app: AppHandle, item_id: i64, image: String) -> Result<t
         let preview = compose_pfp_with_border_preview(&install.cooked, &item.asset_package, Some(&picture))
             .ok_or("The art of this border could not be read")?;
         Ok(tauri::ipc::Response::new(assets::encode_png(&preview)?))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sound_banks(app: AppHandle) -> Result<Vec<Bank>, String> {
+    blocking(app, |_, st| Ok(st.install().map(|i| sounds::banks(&i.cooked)).unwrap_or_default())).await
+}
+
+#[tauri::command]
+async fn import_sound(app: AppHandle, path: String) -> Result<Imported, String> {
+    blocking(app, move |_, _| sounds::import(std::path::Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn own_sound(app: AppHandle, id: String) -> Result<tauri::ipc::Response, String> {
+    blocking(app, move |_, _| sounds::own_wav(&id).map(tauri::ipc::Response::new)).await
+}
+
+/// What the game plays right now for an item or a soundbank.
+#[tauri::command]
+async fn game_sound(app: AppHandle, item_id: Option<i64>, bank: Option<String>) -> Result<tauri::ipc::Response, String> {
+    blocking(app, move |_, st| {
+        let install = need_install(st)?;
+        let package = match item_id {
+            Some(id) => Some(st.catalog().items.iter().find(|i| i.id == id).ok_or("That item is not in the catalog")?.asset_package.clone()),
+            None => None,
+        };
+        sounds::game_wav(&install.cooked, package.as_deref(), bank.as_deref()).map(tauri::ipc::Response::new)
     })
     .await
 }
@@ -800,6 +830,10 @@ pub fn run() {
             sky_arenas,
             sky_look_image,
             border_preview,
+            sound_banks,
+            import_sound,
+            own_sound,
+            game_sound,
             save_asset_as,
             car_mesh,
             play_online,

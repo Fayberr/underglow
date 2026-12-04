@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Bookmark, Boxes, Brush, CheckCircle2, CloudSun, Gauge, Image as ImageIcon, Layers, Map as MapIcon, Minus, Plug, RotateCcw, Settings, Square,
-  Volleyball, X, XCircle, Info, LoaderCircle
+  Volleyball, Volume2, X, XCircle, Info, LoaderCircle
 } from "lucide-react";
 import { api, EPIC_MUST_CLOSE, inTauri, listen, type PlayOutcome } from "../api";
 import { setupSummary, gameChangeCount, plural } from "../lib";
@@ -42,6 +42,7 @@ const NAV: { page: Page; label: string; icon: typeof Boxes }[] = [
   { page: "boost", label: "Boost", icon: Gauge },
   { page: "pictures", label: "Pictures", icon: ImageIcon },
   { page: "skies", label: "Skies", icon: CloudSun },
+  { page: "sounds", label: "Sounds", icon: Volume2 },
   { page: "maps", label: "Maps", icon: MapIcon },
   { page: "plugins", label: "Plugins", icon: Plug },
   { page: "packs", label: "Packs", icon: Layers },
@@ -55,6 +56,7 @@ export function Rail() {
     decals: setup.decals.length,
     pictures: setup.pictures.length,
     skies: setup.skies.length,
+    sounds: setup.sounds.length,
   };
   return (
     <nav className="rail glass" aria-label="Sections">

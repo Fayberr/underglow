@@ -7,6 +7,7 @@
 use crate::assets;
 use crate::game::Install;
 use crate::journal::Journal;
+use crate::sounds::{self, SoundChange, SoundOp, SoundTarget};
 use image::{imageops::FilterType, DynamicImage, RgbaImage};
 use rl_swapper::custom_studio::{
     inject_alphaconsole_decal_with_options, inject_custom_banner, inject_custom_pfp, AlphaConsoleBallPack,
@@ -133,6 +134,8 @@ pub struct Setup {
     #[serde(default)]
     pub loading: Option<LoadingOp>,
     #[serde(default)]
+    pub sounds: Vec<SoundOp>,
+    #[serde(default)]
     pub map: Option<MapOp>,
     /// BakkesMod plugins to keep enabled. `None` leaves plugins as they are.
     #[serde(default)]
@@ -178,6 +181,21 @@ impl Setup {
             + self.pictures.len()
             + self.skies.len()
             + usize::from(self.loading.is_some())
+            + self.sounds.len()
+    }
+    /// Every imported sound reference, like `images_mut`.
+    pub fn sounds_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.sounds.iter_mut().filter_map(|s| match &mut s.change {
+            SoundChange::File { sound, .. } => Some(sound),
+            _ => None,
+        })
+    }
+    /// Every imported sound this setup needs.
+    pub fn sound_ids(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.clone().sounds_mut().map(|s| s.clone()).collect();
+        v.sort();
+        v.dedup();
+        v
     }
     /// Every image reference, so imports can point them at the stored copies.
     pub fn images_mut(&mut self) -> impl Iterator<Item = &mut String> {
@@ -390,6 +408,19 @@ pub fn apply_loading(install: &Install, journal: &mut Journal, op: &LoadingOp) -
     })
 }
 
+pub fn apply_sound(install: &Install, journal: &mut Journal, catalog: &[CatalogItem], op: &SoundOp) -> OpResult {
+    let label = match &op.target {
+        SoundTarget::Item { item_id } => match find(catalog, *item_id) {
+            Ok(t) => format!("Sound for {}", t.product),
+            Err(e) => return OpResult { label: "Sound".into(), ok: false, message: e },
+        },
+        SoundTarget::Bank { file } => format!("Sound for {}", file.trim_end_matches(".bnk")),
+    };
+    run_op(install, journal, &label, || {
+        sounds::write(&install.cooked, op, |id| find(catalog, id).map(|c| c.asset_package.clone()))
+    })
+}
+
 /// Writes every game-file change in the setup. Callers restore originals first for a clean replay.
 pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
     install: &Install,
@@ -434,6 +465,10 @@ pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
     }
     if let Some(l) = &setup.loading {
         let r = apply_loading(install, journal, l);
+        step(r, &mut rep, &mut done);
+    }
+    for sound in &setup.sounds {
+        let r = apply_sound(install, journal, catalog, sound);
         step(r, &mut rep, &mut done);
     }
     if let Some(m) = &setup.map {

@@ -17,6 +17,7 @@ function describe(p: PresetSummary): string {
   if (p.pictures) parts.push(plural(p.pictures, "picture"));
   if (p.skies) parts.push(plural(p.skies, "sky", "skies"));
   if (p.hasLoading) parts.push("loading screen");
+  if (p.sounds) parts.push(plural(p.sounds, "sound"));
   if (p.map) parts.push(p.map);
   if (p.plugins != null) parts.push(plural(p.plugins, "plugin"));
   if (p.acPacks != null) parts.push(plural(p.acPacks, "pack"));
@@ -97,7 +98,7 @@ export function PresetsPage() {
     }
     try {
       await api.presetExport(p.id, dest);
-      toast("ok", `${p.name} exported`, "The file includes your decal and ball images.");
+      toast("ok", `${p.name} exported`, "The file includes your own images and sounds.");
     } catch (e) {
       toast("bad", "Could not export the preset", (e as Error).message);
     }

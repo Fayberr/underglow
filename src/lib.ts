@@ -1,4 +1,4 @@
-import type { Item, Setup } from "./api";
+import type { Item, Setup, SoundTarget } from "./api";
 
 const rarityHex: Record<string, string> = {
   common: "#b8b8be",
@@ -88,13 +88,17 @@ export function setupSummary(s: Setup): string {
   if (s.pictures.length) parts.push(plural(s.pictures.length, "picture"));
   if (s.skies.length) parts.push(plural(s.skies.length, "sky", "skies"));
   if (s.loading) parts.push("loading screen");
+  if (s.sounds.length) parts.push(plural(s.sounds.length, "sound"));
   if (s.map) parts.push("map");
   if (!parts.length) return "No changes yet";
   return parts.join(", ");
 }
 
 export const gameChangeCount = (s: Setup) =>
-  s.swaps.length + s.decals.length + s.pictures.length + s.skies.length + (s.ball ? 1 : 0) + (s.hud ? 1 : 0) + (s.loading ? 1 : 0) + (s.map ? 1 : 0);
+  s.swaps.length + s.decals.length + s.pictures.length + s.skies.length + s.sounds.length + (s.ball ? 1 : 0) + (s.hud ? 1 : 0) + (s.loading ? 1 : 0) + (s.map ? 1 : 0);
+
+/** One entry per thing whose sound can change. */
+export const soundKey = ({ target }: { target: SoundTarget }) => (target.kind === "item" ? `i${target.itemId}` : `b${target.file}`);
 
 export function matches(item: Item, q: string): boolean {
   if (!q) return true;

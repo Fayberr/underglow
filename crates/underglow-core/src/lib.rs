@@ -11,6 +11,7 @@ pub mod launch;
 pub mod paths;
 pub mod presets;
 pub mod setup;
+pub mod sounds;
 pub mod util;
 
 pub use rl_swapper;
