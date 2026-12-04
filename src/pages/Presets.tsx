@@ -21,7 +21,7 @@ function describe(p: PresetSummary): string {
 }
 
 export function PresetsPage() {
-  const { setup, replaceSetup, activePreset, toast, confirm } = useApp();
+  const { setup, replaceSetup, activePreset, toast, confirm, playButtons } = useApp();
   const [list, setList] = useState<PresetSummary[] | null>(null);
   const [name, setName] = useState(setup.name);
   const [code, setCode] = useState("");
@@ -59,7 +59,7 @@ export function PresetsPage() {
       const s = await api.presetUse(p.id);
       replaceSetup(s, p.id);
       setName(s.name || p.name);
-      toast("ok", `Switched to ${p.name}`, "Press Play offline to put it in the game.");
+      toast("ok", `Switched to ${p.name}`, `Press ${playButtons} to put it in the game.`);
     } catch (e) {
       toast("bad", `Could not switch to ${p.name}`, (e as Error).message);
     }

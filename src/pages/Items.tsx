@@ -8,7 +8,7 @@ import { useApp } from "../store";
 const UNPAINTED = new Set(["Player Anthem", "Engine Audio", "Player Banner", "Avatar Border", "Paint Finish"]);
 
 export function ItemsPage() {
-  const { items, byId, setup, updateSetup, setGlow, toast } = useApp();
+  const { items, byId, setup, updateSetup, setGlow, toast, playButtons } = useApp();
   const [slot, setSlot] = useState("Body");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("rarity");
@@ -74,7 +74,7 @@ export function ItemsPage() {
           <div className="section">
             <h2 className="title">Your swaps</h2>
             <p className="small" style={{ margin: 0 }}>
-              Select an item on the left to swap it in. Swaps go into the game when you press Play offline.
+              Select an item on the left to swap it in. Swaps go into the game when you press {playButtons}.
             </p>
           </div>
         )}
@@ -100,7 +100,7 @@ export function ItemsPage() {
 }
 
 function SwapEditor({ item, candidates }: { item: Item; candidates: Item[] }) {
-  const { setup, updateSetup, byId, editor, toast } = useApp();
+  const { setup, updateSetup, byId, editor, toast, playButtons } = useApp();
   const existing = setup.swaps.find((s) => s.shownId === item.id);
   const [owned, setOwned] = useState<Item | null>(existing ? byId.get(existing.ownedId) ?? null : null);
   const [paint, setPaint] = useState<string | null>(existing?.paint ?? null);
@@ -114,7 +114,7 @@ function SwapEditor({ item, candidates }: { item: Item; candidates: Item[] }) {
     if (!owned) return;
     const op: SwapOp = { ownedId: owned.id, shownId: item.id, paint: paintable ? paint : null, stripOwnedPaint: strip };
     updateSetup((s) => ({ ...s, swaps: [...s.swaps.filter((x) => x.ownedId !== owned.id && x.shownId !== item.id), op] }));
-    toast("ok", existing ? "Swap updated" : "Swap added", `${item.product} shows in place of ${owned.product} after Play offline.`);
+    toast("ok", existing ? "Swap updated" : "Swap added", `${item.product} shows in place of ${owned.product} after ${playButtons}.`);
   }
 
   return (

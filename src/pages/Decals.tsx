@@ -118,7 +118,7 @@ export function DecalsPage() {
 }
 
 function DecalEditor({ decal }: { decal: Item }) {
-  const { setup, updateSetup, editor, toast, st } = useApp();
+  const { setup, updateSetup, editor, toast, st, playButtons } = useApp();
   const existing = setup.decals.find((d) => d.decalId === decal.id);
   const [image, setImage] = useState<string | null>(existing?.image ?? null);
   const [finish, setFinish] = useState<string | null>(existing?.finish ?? null);
@@ -171,7 +171,7 @@ function DecalEditor({ decal }: { decal: Item }) {
     if (!image) return;
     const op: DecalOp = { decalId: decal.id, image, finish, coverGlass: cover };
     updateSetup((s) => ({ ...s, decals: [...s.decals.filter((d) => d.decalId !== decal.id), op] }));
-    toast("ok", existing ? "Decal updated" : "Decal added", `Equip ${name} on your ${car} to see it after Play offline.`);
+    toast("ok", existing ? "Decal updated" : "Decal added", `Equip ${name} on your ${car} to see it after ${playButtons}.`);
   }
 
   async function exportPack() {

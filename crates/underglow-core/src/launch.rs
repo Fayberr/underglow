@@ -378,36 +378,72 @@ pub fn restore_originals(install: &Install, journal: &mut Journal) -> Result<Pla
 }
 
 pub struct OnlineOptions {
-    /// Leave item swaps in place. Off by default; the UI warns that this is not checked against EAC.
-    pub keep_swaps: bool,
+    /// Put the setup into the game before starting online. Off by default; the UI warns that this
+    /// is not checked against EAC.
+    pub keep_changes: bool,
 }
 
-pub fn play_online(install: &Install, journal: &mut Journal, opts: &OnlineOptions) -> Result<PlayOutcome, String> {
-    ensure_closed()?;
+/// Brings the game files into the state Play online should start with: original, or original plus
+/// the whole setup when the player chose to keep changes online.
+fn prepare_online<P: FnMut(usize, usize, &str)>(
+    install: &Install,
+    journal: &mut Journal,
+    catalog: &[CatalogItem],
+    setup: &Setup,
+    opts: &OnlineOptions,
+    progress: P,
+) -> Result<PlayOutcome, String> {
     let mut out = PlayOutcome::default();
-    if !opts.keep_swaps {
-        let r = journal.restore_all(install);
-        journal.save()?;
-        out.notes.extend(restore_note(&r));
-        if !r.failed.is_empty() {
-            out.restore = Some(r);
-            out.message = "Some game files could not be restored, so the game was not started".into();
-            return Ok(out);
-        }
-        out.restore = Some(r);
+    // Replay from originals so the game matches the setup exactly.
+    let r = journal.restore_all(install);
+    journal.save()?;
+    out.notes.extend(restore_note(&r));
+    let restored = r.failed.is_empty();
+    out.restore = Some(r);
+    if !restored {
+        out.message = "Some game files could not be restored, so the game was not started".into();
+    } else if opts.keep_changes {
+        apply_setup(install, journal, catalog, setup, progress, &mut out);
     }
-    match install.platform {
-        Platform::Epic => {
-            set_epic_noeac(false)?;
-        }
-        Platform::Steam => {
-            if steam_noeac_in_launch_options(install) {
-                out.notes.push(
-                    "Your Steam launch options for Rocket League contain -noeac, which keeps you out of online matches. Remove it in Steam: Rocket League, Properties, General.".into(),
-                );
-            }
-        }
-        Platform::Other => {}
+    Ok(out)
+}
+
+fn apply_setup<P: FnMut(usize, usize, &str)>(
+    install: &Install,
+    journal: &mut Journal,
+    catalog: &[CatalogItem],
+    setup: &Setup,
+    progress: P,
+    out: &mut PlayOutcome,
+) {
+    let rep = apply_game_changes(install, journal, catalog, setup, progress);
+    if rep.failed() > 0 {
+        out.notes.push(format!("{} change(s) could not be applied. Details are in the activity list.", rep.failed()));
+    }
+    out.apply = Some(rep);
+}
+
+pub fn play_online<P: FnMut(usize, usize, &str)>(
+    install: &Install,
+    journal: &mut Journal,
+    catalog: &[CatalogItem],
+    setup: &Setup,
+    opts: &OnlineOptions,
+    progress: P,
+) -> Result<PlayOutcome, String> {
+    ensure_closed()?;
+    if install.platform == Platform::Epic {
+        // Do this first: if Epic has to be closed, nothing else has happened yet.
+        set_epic_noeac(false)?;
+    }
+    let mut out = prepare_online(install, journal, catalog, setup, opts, progress)?;
+    if out.restore.as_ref().is_some_and(|r| !r.failed.is_empty()) {
+        return Ok(out);
+    }
+    if install.platform == Platform::Steam && steam_noeac_in_launch_options(install) {
+        out.notes.push(
+            "Your Steam launch options for Rocket League contain -noeac, which keeps you out of online matches. Remove it in Steam: Rocket League, Properties, General.".into(),
+        );
     }
     out.message = launch(install, false)?;
     out.launched = true;
@@ -438,11 +474,7 @@ pub fn play_offline<P: FnMut(usize, usize, &str)>(
     journal.save()?;
     out.notes.extend(restore_note(&r));
     out.restore = Some(r);
-    let rep = apply_game_changes(install, journal, catalog, setup, progress);
-    if rep.failed() > 0 {
-        out.notes.push(format!("{} change(s) could not be applied. Details are in the activity list.", rep.failed()));
-    }
-    out.apply = Some(rep);
+    apply_setup(install, journal, catalog, setup, progress, &mut out);
     if let (Some(wanted), Some(root)) = (&setup.plugins, crate::bakkes::data_root().filter(|r| r.is_dir())) {
         if let Err(e) = crate::bakkes::set_enabled_set_in(&root, wanted) {
             out.notes.push(format!("Plugin choices were not applied: {e}"));
@@ -501,6 +533,30 @@ mod tests {
         assert_eq!(steam_launch_options_in_vdf(vdf).as_deref(), Some("-noeac -high"));
         let none = r#""apps" { "252950" { "LastPlayed" "1" } "999" { "LaunchOptions" "-noeac" } }"#;
         assert_eq!(steam_launch_options_in_vdf(none), None);
+    }
+
+    #[test]
+    fn online_applies_the_setup_only_when_changes_are_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let cooked = t.path().join("TAGame").join("CookedPCConsole");
+        fs::create_dir_all(&cooked).unwrap();
+        let install = Install {
+            platform: Platform::Other,
+            exe: t.path().join("RocketLeague.exe"),
+            cooked,
+            root: t.path().to_path_buf(),
+        };
+        // A ball whose image does not exist: applying it reports a failure, which shows it was tried.
+        let setup = Setup {
+            ball: Some(crate::setup::BallOp { image: "missing".into(), all_modes: false }),
+            ..Default::default()
+        };
+        let run = |keep_changes| {
+            let opts = OnlineOptions { keep_changes };
+            prepare_online(&install, &mut Journal::default(), &[], &setup, &opts, |_, _, _| {}).unwrap()
+        };
+        assert_eq!(run(true).apply.map(|a| a.results.len()), Some(1));
+        assert!(run(false).apply.is_none());
     }
 
     #[test]

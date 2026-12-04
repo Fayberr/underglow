@@ -32,6 +32,8 @@ interface Ctx {
   refresh: () => Promise<void>;
   /** Shows a changed setting at once, before the app has saved it and read its state again. */
   patchSettings: (patch: Partial<Settings>) => void;
+  /** The button or buttons that put the setup into the game, for UI copy. */
+  playButtons: string;
   reloadCatalog: () => Promise<void>;
   toast: (kind: Toast["kind"], title: string, detail?: string) => void;
   toasts: Toast[];
@@ -163,7 +165,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
+  const playButtons = st?.settings.keepSwapsOnline ? "Play offline or Play online" : "Play offline";
+
   const value: Ctx = {
+    playButtons,
     st, items, byId, editor, setup, activePreset, page, setPage, updateSetup, replaceSetup, refresh, patchSettings, reloadCatalog,
     toast, toasts, dismiss, confirm, confirmState, setGlow, busy, setBusy,
   };

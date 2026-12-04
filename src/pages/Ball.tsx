@@ -9,7 +9,7 @@ import { useApp } from "../store";
 const GLOW = "#8fd3ff";
 
 export function BallPage() {
-  const { setup, updateSetup, editor, toast } = useApp();
+  const { setup, updateSetup, editor, toast, playButtons } = useApp();
   const current = setup.ball;
   const [image, setImage] = useState<string | null>(current?.image ?? null);
   const [look, setLook] = useState<string | null>(null);
@@ -126,7 +126,7 @@ export function BallPage() {
             disabled={!image || !changed}
             onClick={() => {
               updateSetup((s) => ({ ...s, ball: { image: image!, allModes } }));
-              toast("ok", current ? "Ball updated" : "Ball added", "You will see it after Play offline.");
+              toast("ok", current ? "Ball updated" : "Ball added", `You will see it after ${playButtons}.`);
             }}
           >
             {current ? "Update ball" : "Add to setup"}

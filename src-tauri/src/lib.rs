@@ -393,12 +393,16 @@ struct Progress {
 
 #[tauri::command]
 async fn play_online(app: AppHandle) -> Result<PlayOutcome, String> {
-    let result = blocking(app, |_, st| {
+    let result = blocking(app, |app, st| {
         let install = need_install(st)?;
-        let keep = st.settings().keep_swaps_online;
+        let opts = OnlineOptions { keep_changes: st.settings().keep_swaps_online };
+        let setup = st.setup();
+        let cat = st.catalog();
         locked(st, || {
             let mut j = Journal::load();
-            launch::play_online(&install, &mut j, &OnlineOptions { keep_swaps: keep })
+            launch::play_online(&install, &mut j, &cat.items, &setup, &opts, |done, total, label| {
+                let _ = app.emit("apply-progress", Progress { done, total, label: label.to_string() });
+            })
         })
     })
     .await;

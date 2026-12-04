@@ -27,7 +27,7 @@ const COLORS: { key: keyof Pick<BoostLook, "start_rgb" | "end_rgb" | "ring_rgb" 
 ];
 
 export function BoostPage() {
-  const { setup, updateSetup, editor, toast, setGlow } = useApp();
+  const { setup, updateSetup, editor, toast, setGlow, playButtons } = useApp();
   const current = setup.hud;
   const [cfg, setCfg] = useState<HudConfig>(current ?? editor?.hudPresets[0] ?? DEFAULT);
   const [amount, setAmount] = useState(72);
@@ -115,7 +115,7 @@ export function BoostPage() {
             disabled={!changed}
             onClick={() => {
               updateSetup((s) => ({ ...s, hud: cfg }));
-              toast("ok", current ? "Boost meter updated" : "Boost meter added", "You will see it after Play offline.");
+              toast("ok", current ? "Boost meter updated" : "Boost meter added", `You will see it after ${playButtons}.`);
             }}
           >
             {current ? "Update boost meter" : "Add to setup"}
