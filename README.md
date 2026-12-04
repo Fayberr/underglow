@@ -52,3 +52,7 @@ npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc
 The game file engine in `crates/rl-core` comes from [RL Swapper](https://github.com/c1yq/RL-Swapper) by c1ya, used under the MIT license (see `crates/rl-core/LICENSE` and `crates/rl-core/VENDORED.md`).
 
 Underglow is not affiliated with Psyonix, Epic Games, Valve, BakkesMod or AlphaConsole.
+
+## License
+
+You may use, change and share Underglow for noncommercial purposes. You may not use it commercially or release it under another name. The full terms are in [LICENSE.md](LICENSE.md). The engine in `crates/rl-core` keeps its own MIT license.

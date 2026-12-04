@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Underglow: Rocket League customizer"
 authors = ["Fabian"]
 edition = "2021"
-license = "MIT"
+license-file = "../LICENSE.md"
 
 [lib]
 name = "underglow_lib"
