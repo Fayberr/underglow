@@ -5,8 +5,25 @@ use crate::stats::{Live, Session};
 use serde_json::{json, Value};
 
 /// Discord application that names the status. Empty until one is registered for Underglow;
-/// the setting stays hidden while it is empty.
+/// until then the player pastes the ID of an application they made themselves.
 pub const APP_ID: &str = "";
+
+/// Discord application IDs are 17 to 20 digits.
+pub fn valid_app_id(id: &str) -> bool {
+    (17..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The application to use: the player's own when they pasted a valid one, else the built-in one.
+pub fn app_id(own: &str) -> Option<String> {
+    let own = own.trim();
+    if valid_app_id(own) {
+        Some(own.to_string())
+    } else if valid_app_id(APP_ID) {
+        Some(APP_ID.to_string())
+    } else {
+        None
+    }
+}
 
 pub const OP_HANDSHAKE: u32 = 0;
 pub const OP_FRAME: u32 = 1;
@@ -89,6 +106,14 @@ mod tests {
         assert_eq!((op, len), (OP_HANDSHAKE, f.len() - 8));
         let body: Value = serde_json::from_slice(&f[8..]).unwrap();
         assert_eq!(body["client_id"], "123");
+    }
+
+    #[test]
+    fn app_id_must_be_digits() {
+        assert_eq!(app_id(" 1290556999087554570 ").as_deref(), Some("1290556999087554570"));
+        assert!(!valid_app_id("12905569990875545a0"));
+        assert!(!valid_app_id("1234"));
+        assert_eq!(app_id(""), app_id("not an id"));
     }
 
     #[test]

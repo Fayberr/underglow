@@ -3,7 +3,7 @@ import { Play, Trash2, Upload } from "lucide-react";
 import { api, listen, type Corner, type Cue, type MatchRecord, type Settings, type StatsInfo, type StatsSnapshot } from "../api";
 import { kmh, playlistName, Scoreboard, SessionTiles } from "../components/match";
 import { Notice, Toggle } from "../components/ui";
-import { AUDIO_FILTER, pickFile } from "../files";
+import { AUDIO_FILTER, openLink, pickFile } from "../files";
 import { plural } from "../lib";
 import { useApp } from "../store";
 
@@ -31,6 +31,42 @@ function ago(secs: number) {
   if (d < 3600) return `${Math.round(d / 60)} min ago`;
   if (d < 86400) return `${Math.round(d / 3600)} h ago`;
   return new Date(secs * 1000).toLocaleDateString();
+}
+
+const validDiscordId = (id: string) => /^\d{17,20}$/.test(id.trim());
+
+/** Discord names a status after an application, so the player makes one and pastes its ID here. */
+function DiscordId({ value, onSave }: { value: string; onSave: (id: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const id = draft.trim();
+  const bad = id !== "" && !validDiscordId(id);
+  return (
+    <div className="discord-id">
+      {!validDiscordId(value) && (
+        <p className="small">
+          Discord shows a status under the name of an application. Make one at{" "}
+          <button className="link" onClick={() => void openLink("https://discord.com/developers/applications")}>
+            discord.com/developers
+          </button>{" "}
+          with New Application, name it Underglow, and paste its Application ID here.
+        </p>
+      )}
+      <input
+        className="input num"
+        value={draft}
+        inputMode="numeric"
+        maxLength={24}
+        placeholder="Application ID"
+        aria-label="Discord application ID"
+        aria-invalid={bad}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => id !== value && (id === "" || validDiscordId(id)) && onSave(id)}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+      {bad && <p className="small bad-text">An Application ID is a number with 17 to 20 digits.</p>}
+    </div>
+  );
 }
 
 export function StatsPage() {
@@ -63,6 +99,7 @@ export function StatsPage() {
 
   if (!st) return null;
   const s = st.settings;
+  const discordReady = st.discordBuiltIn || validDiscordId(s.discordAppId);
 
   async function save(patch: Partial<Settings>) {
     patchSettings(patch);
@@ -178,15 +215,14 @@ export function StatsPage() {
             title="Read match data"
             detail="Rocket League shares the score and stats of your match on your own PC. Underglow only reads it and changes nothing in the game."
           />
-          {st.discordAvailable && (
-            <Toggle
-              checked={s.discordStatus}
-              onChange={(v) => void save({ discordStatus: v })}
-              disabled={!s.matchStats}
-              title="Show the match as your Discord status"
-              detail="Friends see the playlist, arena, score and your session record. Needs the Discord app running on this PC."
-            />
-          )}
+          <Toggle
+            checked={s.discordStatus && discordReady}
+            onChange={(v) => void save({ discordStatus: v })}
+            disabled={!s.matchStats || !discordReady}
+            title="Show the match as your Discord status"
+            detail="Friends see the playlist, arena, score and your session record. Needs the Discord app running on this PC."
+          />
+          {!st.discordBuiltIn && <DiscordId value={s.discordAppId} onSave={(id) => void save({ discordAppId: id, discordStatus: id !== "" })} />}
           {feedOff && (
             <Notice>
               Your Rocket League has match data switched off. <button className="link" onClick={() => void enableFeed()}>Switch it on</button>, then start the game.

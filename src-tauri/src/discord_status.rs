@@ -10,24 +10,21 @@ use tauri::{AppHandle, Manager};
 use underglow_core::discord::{self, Activity};
 use underglow_core::{game, stats, util};
 
-pub fn available() -> bool {
-    !discord::APP_ID.is_empty()
-}
-
 struct Conn {
     pipe: File,
     nonce: u64,
+    app_id: String,
 }
 
 impl Conn {
-    fn open() -> Option<Self> {
+    fn open(app_id: &str) -> Option<Self> {
         if !cfg!(windows) {
             return None;
         }
         (0..10).find_map(|i| {
             let pipe = std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")).ok()?;
-            let mut c = Self { pipe, nonce: 0 };
-            c.send(&discord::handshake(discord::APP_ID)).ok()?;
+            let mut c = Self { pipe, nonce: 0, app_id: app_id.to_string() };
+            c.send(&discord::handshake(app_id)).ok()?;
             Some(c)
         })
     }
@@ -54,16 +51,21 @@ impl Conn {
 
 /// Discord accepts about five status changes in 20 seconds, so this looks every 15.
 pub fn watch(app: AppHandle) {
-    if !available() {
-        return;
-    }
     let mut conn: Option<Conn> = None;
     let mut shown: Option<Activity> = None;
     let mut started = 0;
     loop {
         std::thread::sleep(Duration::from_secs(15));
-        let on = app.state::<AppState>().settings().discord_status;
-        let playing = on && game::process_running("RocketLeague.exe");
+        let settings = app.state::<AppState>().settings();
+        let id = discord::app_id(&settings.discord_app_id);
+        // A different application means a new connection; the old status is cleared first.
+        if conn.as_ref().is_some_and(|c| Some(&c.app_id) != id.as_ref()) {
+            if let Some(mut c) = conn.take() {
+                let _ = c.set(None, 0);
+            }
+            shown = None;
+        }
+        let playing = settings.discord_status && id.is_some() && game::process_running("RocketLeague.exe");
         if !playing {
             if let Some(mut c) = conn.take() {
                 let _ = c.set(None, 0);
@@ -81,7 +83,7 @@ pub fn watch(app: AppHandle) {
             continue;
         }
         if conn.is_none() {
-            conn = Conn::open();
+            conn = id.as_deref().and_then(Conn::open);
         }
         let Some(c) = conn.as_mut() else { continue };
         if c.set(Some(&want), started).is_ok() {

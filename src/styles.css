@@ -670,3 +670,10 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .ov-face .left { left: 0; top: 20px; }
 .ov-face .right { right: 0; top: 20px; }
 .ov-bumpers span.on, .ov-face span.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+
+/* Discord application ID under the status switch */
+.discord-id { display: grid; gap: 8px; margin: 2px 0 6px; }
+.discord-id .small { margin: 0; }
+.discord-id .link { word-break: normal; }
+.discord-id .input[aria-invalid="true"] { border-color: rgba(255, 122, 122, 0.45); }
+.bad-text { color: var(--bad); }

@@ -61,6 +61,8 @@ pub struct Settings {
     pub overlay_corner: String,
     /// Show the match as your Discord status.
     pub discord_status: bool,
+    /// ID of a Discord application the player made, which names the status.
+    pub discord_app_id: String,
     /// Own sound per moment, by imported sound id.
     pub cue_sounds: match_stats::CueSounds,
 }
@@ -77,6 +79,7 @@ impl Default for Settings {
             overlay: false,
             input_overlay: false,
             discord_status: false,
+            discord_app_id: String::new(),
             overlay_corner: "top-right".into(),
             cue_sounds: Default::default(),
         }
@@ -205,8 +208,8 @@ struct StateDto {
     epic_noeac: bool,
     modified_files: usize,
     bakkes: bakkes::BakkesStatus,
-    /// False while Underglow has no Discord application to show a status with.
-    discord_available: bool,
+    /// True once Underglow ships its own Discord application, so no ID needs pasting.
+    discord_built_in: bool,
 }
 
 #[tauri::command]
@@ -222,7 +225,7 @@ async fn get_state(app: AppHandle) -> Result<StateDto, String> {
             epic_noeac: launch::epic_noeac_set(),
             modified_files: modified,
             bakkes: bakkes::status(d.settings.bakkes_exe.as_deref()),
-            discord_available: discord_status::available(),
+            discord_built_in: underglow_core::discord::valid_app_id(underglow_core::discord::APP_ID),
             install: d.install,
             setup: d.setup,
             settings: d.settings,
