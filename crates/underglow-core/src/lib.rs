@@ -7,6 +7,7 @@ pub mod alphaconsole;
 pub mod assets;
 pub mod bakkes;
 pub mod game;
+pub mod graphics;
 pub mod journal;
 pub mod launch;
 pub mod paths;

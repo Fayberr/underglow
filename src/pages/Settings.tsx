@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { FolderOpen, RefreshCw } from "lucide-react";
 import { api, type Install, type Settings } from "../api";
+import { GraphicsPanel } from "../components/GraphicsPanel";
 import { Notice, Toggle } from "../components/ui";
 import { openLink, pickFile, pickFolder, reveal } from "../files";
 import { useApp } from "../store";
@@ -152,6 +153,8 @@ export function SettingsPage() {
                 </span>
               )}
             </section>
+
+            <GraphicsPanel />
 
             <section className="panel section">
               <h2 className="title">Item pictures</h2>

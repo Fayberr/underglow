@@ -14,7 +14,7 @@ No code is copied from any of them.
 | Sound swaps, own sounds, muting | Built, not yet seen in game |
 | Two-tone paint and glow | Built, not yet seen in game |
 | Put originals back by itself after the game closes | Built, not yet tried on a real game |
-| Graphics presets | Planned |
+| Graphics presets | Built, not yet tried on a real game |
 
 ## Phase 2: Rocket League's official Stats API
 

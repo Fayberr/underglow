@@ -21,6 +21,11 @@ export interface SwapOp {
   glow?: number | null;
 }
 
+export interface Graphics {
+  presets: { id: string; name: string; detail: string }[];
+  status: { found: boolean; changed: boolean; locked: boolean };
+}
+
 export interface ColorParts {
   mainLabel: string;
   others: { param: string; label: string; hex: string }[];
@@ -286,6 +291,8 @@ export const api = {
   saveSetup: (setup: Setup, activePreset: string | null) => call<void>("save_setup", { setup, activePreset }),
   catalog: () => call<Item[]>("catalog"),
   editorData: () => call<EditorData>("editor_data"),
+  graphicsInfo: () => call<Graphics>("graphics_info"),
+  graphicsSet: (preset: string | null, lock: boolean) => call<string>("graphics_set", { preset, lock }),
   colorParts: (itemId: number) => call<ColorParts | null>("color_parts", { itemId }),
   importImage: (path: string) => call<string>("import_image", { path }),
   ballLookImage: (name: string) => call<string>("ball_look_image", { name }),

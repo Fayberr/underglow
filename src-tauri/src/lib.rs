@@ -12,6 +12,7 @@ use underglow_core::alphaconsole;
 use underglow_core::bakkes;
 use underglow_core::after_game::AfterGame;
 use underglow_core::game::{self, Install};
+use underglow_core::graphics;
 use underglow_core::journal::Journal;
 use underglow_core::rl_swapper::custom_studio::compose_pfp_with_border_preview;
 use underglow_core::launch::{self, OfflineOptions, OnlineOptions, PlayOutcome};
@@ -340,6 +341,43 @@ async fn color_parts(app: AppHandle, item_id: i64) -> Result<Option<ColorParts>,
                 .collect(),
             supports_glow: p.supports_glow,
         }))
+    })
+    .await
+}
+
+fn graphics_files(app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    let documents = app.path().document_dir().map_err(|e| format!("Could not find your Documents folder: {e}"))?;
+    Ok((graphics::ini_path(&documents), paths::root().join("graphics").join("TASystemSettings.original.ini")))
+}
+
+#[derive(Serialize)]
+struct Graphics {
+    presets: [graphics::Preset; 5],
+    status: graphics::Status,
+}
+
+#[tauri::command]
+async fn graphics_info(app: AppHandle) -> Result<Graphics, String> {
+    blocking(app, |app, _| {
+        let (ini, kept) = graphics_files(app)?;
+        Ok(Graphics { presets: graphics::PRESETS, status: graphics::status(&ini, &kept) })
+    })
+    .await
+}
+
+/// `preset: None` puts the player's own file back.
+#[tauri::command]
+async fn graphics_set(app: AppHandle, preset: Option<String>, lock: bool) -> Result<String, String> {
+    blocking(app, move |app, _| {
+        // The game writes this file again when it closes, which would undo the change.
+        if game::process_running("RocketLeague.exe") {
+            return Err("Close Rocket League first".into());
+        }
+        let (ini, kept) = graphics_files(app)?;
+        match preset {
+            Some(id) => graphics::apply(&ini, &kept, &id, lock),
+            None => graphics::restore(&ini, &kept),
+        }
     })
     .await
 }
@@ -923,6 +961,8 @@ pub fn run() {
             catalog,
             editor_data,
             color_parts,
+            graphics_info,
+            graphics_set,
             import_image,
             ball_look_image,
             decal_template,

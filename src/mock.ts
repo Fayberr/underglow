@@ -107,6 +107,14 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
         ],
         supportsGlow: true,
       } as T;
+    case "graphics_info":
+      return {
+        presets: [
+          { id: "dark", name: "Dark textures", detail: "The darker community look with sharp textures." },
+          { id: "fps", name: "Most frames per second", detail: "Switches off shadows and reflections and makes world textures very small." },
+        ],
+        status: { found: true, changed: true, locked: false },
+      } as T;
     case "editor_data":
       return r({
         paints: [
