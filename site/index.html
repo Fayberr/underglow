@@ -13,7 +13,7 @@
     <meta property="og:url" content="https://underglow.fayber.dev/" />
     <meta property="og:title" content="Underglow" />
     <meta property="og:description" content="A Rocket League customizer for Windows. Swap items, paint decals, restyle the ball and boost meter, and restore everything with one click." />
-    <meta property="og:image" content="https://underglow.fayber.dev/og.jpg" />
+    <meta property="og:image" content="https://underglow.fayber.dev/og-2.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json">
       {
@@ -41,8 +41,8 @@
           <span>Underglow</span>
         </a>
         <div class="nav-links">
-          <a href="#buttons">How it plays</a>
-          <a href="#tour">Tour</a>
+          <a href="#items">The app</a>
+          <a href="#play">How it plays</a>
           <a href="#install">Before you install</a>
           <a href="https://github.com/Fayberr/underglow">GitHub</a>
         </div>
@@ -51,32 +51,29 @@
     </header>
 
     <main id="main">
-      <section class="hero" id="top" aria-labelledby="hero-title">
-        <div class="stage" data-stage>
-          <div class="pool" aria-hidden="true"></div>
-          <h1 class="mark" id="hero-title">Underglow</h1>
-          <div class="disc" aria-hidden="true">
-            <span class="mark mark-reflect">Underglow</span>
-          </div>
-        </div>
+      <div class="show" id="top" data-show>
+        <div class="show-rail"><div class="show-stage"><canvas data-canvas aria-hidden="true"></canvas></div></div>
 
-        <div class="hero-copy">
-          <p class="lede">
-            Customize Rocket League on your own PC. Swap items, paint your own decals, restyle the ball and boost meter,
-            then put every original file back with one click.
-          </p>
-          <div class="hero-actions">
-            <a class="btn primary big" href="https://github.com/Fayberr/underglow/releases/download/v0.1.0/Underglow_0.1.0_x64-setup.exe">
-              <svg class="win" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.2H0zM7.3 1.2 16 0v7.5H7.3zM0 8.3h6.5v6.3L0 13.7zM7.3 8.3H16V16l-8.7-1.2z" /></svg>
-              Download for Windows
-            </a>
-            <a class="btn quiet big" href="https://github.com/Fayberr/underglow">See the code on GitHub</a>
-          </div>
-          <p class="fine">Free and open source. Version 0.1.0, 5.4 MB. For Rocket League on Steam and Epic Games.</p>
-        </div>
-
-        <div class="picker" role="group" aria-labelledby="picker-label">
-          <span id="picker-label">Light color</span>
+        <section class="step hero" data-step aria-labelledby="hero-title">
+          <div class="step-in">
+            <h1 class="mark hero-mark" id="hero-title">Underglow</h1>
+            <div class="hero-bar">
+              <div class="hero-text">
+                <p class="lede">
+                  Customize Rocket League on your own PC. Swap items, paint your own decals, restyle the ball and boost
+                  meter, then put every original file back with one click.
+                </p>
+                <p class="fine">Free and open source. Version 0.1.0, 5.4 MB. For Rocket League on Steam and Epic Games.</p>
+              </div>
+              <div class="hero-side">
+                <div class="hero-actions">
+                  <a class="btn primary big" href="https://github.com/Fayberr/underglow/releases/download/v0.1.0/Underglow_0.1.0_x64-setup.exe">
+                    <svg class="win" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.2H0zM7.3 1.2 16 0v7.5H7.3zM0 8.3h6.5v6.3L0 13.7zM7.3 8.3H16V16l-8.7-1.2z" /></svg>
+                    Download for Windows
+                  </a>
+                  <a class="btn quiet big" href="https://github.com/Fayberr/underglow">See the code</a>
+                </div>
+                <div class="picker" role="group" aria-label="Light color">
           <div class="swatches" data-swatches>
             <button type="button" class="swatch" data-glow="#8fd3ff" aria-pressed="false"><span>Uncommon</span></button>
             <button type="button" class="swatch" data-glow="#4a8cff" aria-pressed="false"><span>Rare</span></button>
@@ -87,182 +84,134 @@
             <button type="button" class="swatch" data-glow="#ff8a3d" aria-pressed="false"><span>Limited</span></button>
             <button type="button" class="swatch" data-glow="#4fe0b0" aria-pressed="false"><span>Premium</span></button>
           </div>
-          <output class="picker-name" data-picker-name aria-live="polite">Very rare</output>
-        </div>
-
-        <figure class="window hero-window">
-          <img
-            src="/src/img/items-1280.webp"
-            srcset="/src/img/items-1280.webp 1280w, /src/img/items-2560.webp 2560w"
-            sizes="(min-width: 1240px) 1180px, 94vw"
-            width="1280"
-            height="800"
-            alt="The Items page of Underglow: a grid of cars with rarity colors, and a list of your swaps on the right."
-            fetchpriority="high"
-          />
-        </figure>
-      </section>
-
-      <section class="section buttons" id="buttons" aria-labelledby="buttons-title">
-        <div class="section-head">
-          <h2 class="title" id="buttons-title">Play, then put it all back</h2>
-          <p>
-            The bar at the bottom of the app is all you need before a match. Pick a button to see what it does.
-          </p>
-        </div>
-
-        <div class="dock-demo">
-          <div class="dock glass" role="tablist" aria-label="The three buttons">
-            <div class="dock-status" aria-hidden="true">
-              <span class="dot" data-dock-dot></span>
-              <span class="dock-text">
-                <b data-dock-title>Starting without anti-cheat</b>
-                <span data-dock-sub>Your setup and plugins are on</span>
-              </span>
+                  <output class="picker-name" data-picker-name aria-live="polite">Very rare</output>
+                </div>
+              </div>
             </div>
-            <span class="dock-sep" aria-hidden="true"></span>
-            <button type="button" class="btn ghost" role="tab" id="tab-restore" aria-controls="panel-restore" aria-selected="false" tabindex="-1" data-dock="restore">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
-              Restore originals
-            </button>
-            <button type="button" class="btn offline" role="tab" id="tab-offline" aria-controls="panel-offline" aria-selected="true" data-dock="offline">Play offline</button>
-            <button type="button" class="btn primary" role="tab" id="tab-online" aria-controls="panel-online" aria-selected="false" tabindex="-1" data-dock="online">Play online</button>
           </div>
+        </section>
 
-          <div class="dock-panels">
-            <div class="dock-panel" role="tabpanel" id="panel-restore" aria-labelledby="tab-restore" hidden>
-              <h3>Restore originals</h3>
-              <p>
-                Puts every changed game file back without starting the game. Underglow writes down each file before it
-                changes it, so this still works after a crash. A setting does it for you whenever Rocket League closes.
+        <section class="step" data-step data-color="#a26bff" id="items" aria-labelledby="items-title">
+          <div class="step-in">
+            <div class="panel">
+              <h2 class="title" id="items-title">Swap anything</h2>
+              <p>Choose the car, wheels, boost or goal explosion you want to see, then the item you own that it should replace. Only you see the change.</p>
+            </div>
+            <figure class="window fallback">
+              <img src="/src/img/items-1280.webp" width="1280" height="800" loading="lazy" alt="The Items page of Underglow: a grid of cars with rarity colors, and a list of your swaps on the right." />
+            </figure>
+          </div>
+        </section>
+
+        <section class="step" data-step data-color="#4fe0b0" id="boost" aria-labelledby="boost-title">
+          <div class="step-in">
+            <div class="panel">
+              <h2 class="title" id="boost-title">Your boost meter</h2>
+              <p>Recolor the meter in the corner of your screen. Start from a preset or set every color yourself, and drag the preview to any amount.</p>
+            </div>
+            <figure class="window fallback">
+              <img src="/src/img/boost-1280.webp" width="1280" height="800" loading="lazy" alt="The Boost meter page with color settings and a live preview of a mint green meter at 72." />
+            </figure>
+          </div>
+        </section>
+
+        <section class="step" data-step data-color="#ff8a3d" id="ball" aria-labelledby="ball-title">
+          <div class="step-in">
+            <div class="panel">
+              <h2 class="title" id="ball-title">A ball you can see</h2>
+              <p>Pick a ready-made look or wrap the ball in your own picture, and check it in 3D before you play.</p>
+            </div>
+            <figure class="window fallback">
+              <img src="/src/img/ball-1280.webp" width="1280" height="800" loading="lazy" alt="The Ball page with ball looks and a glowing 3D ball preview." />
+            </figure>
+          </div>
+        </section>
+
+        <section class="step" data-step data-color="#4a8cff" id="stats" aria-labelledby="stats-title">
+          <div class="step-in">
+            <div class="panel">
+              <h2 class="title" id="stats-title">Every match counted</h2>
+              <p>A live score with your team's boost, your wins and streak for the session, a saved history and a small overlay over the game.</p>
+            </div>
+            <figure class="window fallback">
+              <img src="/src/img/stats-1280.webp" width="1280" height="800" loading="lazy" alt="The Stats page with a live scoreboard and session numbers." />
+            </figure>
+          </div>
+        </section>
+
+        <section class="step" data-step data-color="#ff3db5" id="presets" aria-labelledby="presets-title">
+          <div class="step-in">
+            <div class="panel">
+              <h2 class="title" id="presets-title">Setups to share</h2>
+              <p>Save whole setups and switch between them. Send one to a friend as a short code, or as a file that carries your images too.</p>
+            </div>
+            <figure class="window fallback">
+              <img src="/src/img/presets-1280.webp" width="1280" height="800" loading="lazy" alt="The Presets page with saved setups and a share code." />
+            </figure>
+          </div>
+        </section>
+
+        <section class="step play" data-step id="play" aria-labelledby="play-title">
+          <div class="step-in">
+            <div class="play-text">
+              <h2 class="title" id="play-title">Play, then put it all back</h2>
+              <p data-play-text>
+                Play offline starts Rocket League with your whole setup. Play online starts it with the original files.
+                Restore originals undoes every change without starting the game.
               </p>
             </div>
-            <div class="dock-panel" role="tabpanel" id="panel-offline" aria-labelledby="tab-offline">
-              <h3>Play offline</h3>
-              <p>
-                Puts the original files back, applies your whole setup, starts BakkesMod if you want it and launches
-                Rocket League without Easy Anti-Cheat. This is where your swaps, decals, workshop maps and plugins come
-                alive: free play, training and custom maps.
-              </p>
-            </div>
-            <div class="dock-panel" role="tabpanel" id="panel-online" aria-labelledby="tab-online" hidden>
-              <h3>Play online</h3>
-              <p>
-                Puts every original file back and starts Rocket League normally, with anti-cheat on, ready for online
-                matches. A setting can carry your swaps into online play too. It is off by default, because changed
-                game files may break Psyonix's rules.
-              </p>
+            <div class="dock glass demo" role="group" aria-label="The bar at the bottom of the app">
+              <div class="dock-status" aria-live="polite">
+                <span class="dot" data-dock-dot></span>
+                <span class="dock-text"><b data-dock-title></b><span data-dock-sub></span></span>
+              </div>
+              <span class="dock-sep" aria-hidden="true"></span>
+              <button type="button" class="btn ghost" data-dock="restore">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
+                Restore originals
+              </button>
+              <button type="button" class="btn offline" data-dock="offline">Play offline</button>
+              <button type="button" class="btn primary" data-dock="online">Play online</button>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section class="section tour" id="tour" aria-labelledby="tour-title">
-        <div class="section-head">
-          <h2 class="title" id="tour-title">See what it changes</h2>
-          <p>Everything happens on your PC. Other players still see your normal items.</p>
-        </div>
-
-        <div class="tour-tabs" role="tablist" aria-label="App pages">
-          <button type="button" role="tab" id="t-boost" aria-controls="p-boost" aria-selected="true" data-tour="boost">Boost meter</button>
-          <button type="button" role="tab" id="t-ball" aria-controls="p-ball" aria-selected="false" tabindex="-1" data-tour="ball">Ball</button>
-          <button type="button" role="tab" id="t-stats" aria-controls="p-stats" aria-selected="false" tabindex="-1" data-tour="stats">Match stats</button>
-          <button type="button" role="tab" id="t-presets" aria-controls="p-presets" aria-selected="false" tabindex="-1" data-tour="presets">Presets</button>
-        </div>
-
-        <div class="tour-panels">
-          <div class="tour-panel" role="tabpanel" id="p-boost" aria-labelledby="t-boost">
-            <p class="tour-text">
-              Recolor the boost meter in the corner of your screen. Start from a preset or set every color yourself, add
-              stripes or a shadow, and drag the preview to any boost amount.
-            </p>
-            <figure class="window">
-              <img src="/src/img/boost-1280.webp" srcset="/src/img/boost-1280.webp 1280w, /src/img/boost-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" loading="lazy" alt="The Boost meter page with color settings and a live preview of a mint green meter at 72." />
-            </figure>
-          </div>
-          <div class="tour-panel" role="tabpanel" id="p-ball" aria-labelledby="t-ball" hidden>
-            <p class="tour-text">
-              Pick a ready-made ball look or put your own image on it, and check it in a 3D preview before you play.
-            </p>
-            <figure class="window">
-              <img src="/src/img/ball-1280.webp" srcset="/src/img/ball-1280.webp 1280w, /src/img/ball-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" loading="lazy" alt="The Ball page with ball looks and a glowing 3D ball preview." />
-            </figure>
-          </div>
-          <div class="tour-panel" role="tabpanel" id="p-stats" aria-labelledby="t-stats" hidden>
-            <p class="tour-text">
-              A live score with your team's boost, your wins, losses and streak for the session, a saved match history
-              and a small overlay over the game. It reads the match data Rocket League itself shares on your PC.
-            </p>
-            <figure class="window">
-              <img src="/src/img/stats-1280.webp" srcset="/src/img/stats-1280.webp 1280w, /src/img/stats-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" loading="lazy" alt="The Stats page with a live scoreboard and session numbers." />
-            </figure>
-          </div>
-          <div class="tour-panel" role="tabpanel" id="p-presets" aria-labelledby="t-presets" hidden>
-            <p class="tour-text">
-              Save whole setups and switch between them. Share one as a short code, or as a file that carries your images
-              too.
-            </p>
-            <figure class="window">
-              <img src="/src/img/presets-1280.webp" srcset="/src/img/presets-1280.webp 1280w, /src/img/presets-2560.webp 2560w" sizes="(min-width: 1240px) 1180px, 94vw" width="1280" height="800" loading="lazy" alt="The Presets page with saved setups and a share code." />
-            </figure>
-          </div>
-        </div>
-        <p class="note">Screenshots show the app with sample items.</p>
-      </section>
+        </section>
+      </div>
 
       <section class="section all" aria-labelledby="all-title">
-        <div class="section-head">
-          <h2 class="title" id="all-title">Everything in the app</h2>
+        <h2 class="all-title" id="all-title">Everything in the app</h2>
+        <div class="wall" role="tablist" aria-label="Features" data-wall>
+          <button type="button" role="tab" id="f0" aria-controls="d0" aria-selected="true" data-c="#4a8cff">Item swaps</button>
+          <button type="button" role="tab" id="f1" aria-controls="d1" aria-selected="false" tabindex="-1" data-c="#ff3db5">Custom decals</button>
+          <button type="button" role="tab" id="f2" aria-controls="d2" aria-selected="false" tabindex="-1" data-c="#4fe0b0">Boost meter</button>
+          <button type="button" role="tab" id="f3" aria-controls="d3" aria-selected="false" tabindex="-1" data-c="#f5d547">Ball looks</button>
+          <button type="button" role="tab" id="f4" aria-controls="d4" aria-selected="false" tabindex="-1" data-c="#8fd3ff">Skies</button>
+          <button type="button" role="tab" id="f5" aria-controls="d5" aria-selected="false" tabindex="-1" data-c="#a26bff">Pictures</button>
+          <button type="button" role="tab" id="f6" aria-controls="d6" aria-selected="false" tabindex="-1" data-c="#ff8a3d">Game sounds</button>
+          <button type="button" role="tab" id="f7" aria-controls="d7" aria-selected="false" tabindex="-1" data-c="#4fe0b0">Workshop maps</button>
+          <button type="button" role="tab" id="f8" aria-controls="d8" aria-selected="false" tabindex="-1" data-c="#ff4d5e">Graphics</button>
+          <button type="button" role="tab" id="f9" aria-controls="d9" aria-selected="false" tabindex="-1" data-c="#4a8cff">Live stats</button>
+          <button type="button" role="tab" id="f10" aria-controls="d10" aria-selected="false" tabindex="-1" data-c="#f5d547">Overlay</button>
+          <button type="button" role="tab" id="f11" aria-controls="d11" aria-selected="false" tabindex="-1" data-c="#a26bff">Discord status</button>
+          <button type="button" role="tab" id="f12" aria-controls="d12" aria-selected="false" tabindex="-1" data-c="#8fd3ff">BakkesMod plugins</button>
+          <button type="button" role="tab" id="f13" aria-controls="d13" aria-selected="false" tabindex="-1" data-c="#ff8a3d">AlphaConsole packs</button>
+          <button type="button" role="tab" id="f14" aria-controls="d14" aria-selected="false" tabindex="-1" data-c="#ff3db5">Presets</button>
         </div>
-        <div class="groups">
-          <div class="group">
-            <h3>Your car</h3>
-            <dl>
-              <dt>Item swaps</dt>
-              <dd>Any car, wheels, boost, goal explosion, trail, topper or antenna, with paint and glow.</dd>
-              <dt>Custom decals</dt>
-              <dd>Paint over a decal you own with your own image, with a live 3D preview and a choice of finish.</dd>
-              <dt>AlphaConsole export</dt>
-              <dd>Turn any custom decal into an AlphaConsole pack.</dd>
-            </dl>
-          </div>
-          <div class="group">
-            <h3>The arena</h3>
-            <dl>
-              <dt>Ball and boost meter</dt>
-              <dd>Ready-made looks or your own image, and a fully recolorable meter.</dd>
-              <dt>Skies, pictures and sounds</dt>
-              <dd>Your own sky per arena, your images on banners, borders, antenna flags and loading screens, and swapped or muted game sounds.</dd>
-              <dt>Workshop maps</dt>
-              <dd>Browse and download maps, or add your own. The one you pick loads in place of Underpass in free play.</dd>
-              <dt>Graphics presets</dt>
-              <dd>Darker textures, more frames per second or a cleaner look, undone with one click.</dd>
-            </dl>
-          </div>
-          <div class="group">
-            <h3>Your matches</h3>
-            <dl>
-              <dt>Live stats and history</dt>
-              <dd>Score, boost, wins, losses, streak and goals for the session, and every match saved.</dd>
-              <dt>Overlay</dt>
-              <dd>A small box over the game, with your controller's sticks, triggers and buttons if you want them.</dd>
-              <dt>Your own sounds</dt>
-              <dd>Play a sound of your choice when you score, save, demo, win or lose.</dd>
-              <dt>Discord status</dt>
-              <dd>Show the match you are in on your Discord profile.</dd>
-            </dl>
-          </div>
-          <div class="group">
-            <h3>Mods and sharing</h3>
-            <dl>
-              <dt>BakkesMod plugins</dt>
-              <dd>Turn plugins on and off, install from a zip or browse BakkesPlugins.</dd>
-              <dt>AlphaConsole packs</dt>
-              <dd>Turn packs on and off, add them from a zip, delete them.</dd>
-              <dt>Presets</dt>
-              <dd>Whole setups you can switch between and share as a code or a file.</dd>
-            </dl>
-          </div>
+        <div class="wall-about">
+          <p role="tabpanel" id="d0" aria-labelledby="f0">Any car, wheels, boost, goal explosion, trail, topper or antenna, with paint and glow.</p>
+          <p role="tabpanel" id="d1" aria-labelledby="f1" hidden>Paint over a decal you own with your own image, with a live 3D preview and a choice of finish.</p>
+          <p role="tabpanel" id="d2" aria-labelledby="f2" hidden>Ready-made looks, or set every color of the meter yourself.</p>
+          <p role="tabpanel" id="d3" aria-labelledby="f3" hidden>A ready-made look or your own image, checked in 3D before you play.</p>
+          <p role="tabpanel" id="d4" aria-labelledby="f4" hidden>Your own sky for each arena.</p>
+          <p role="tabpanel" id="d5" aria-labelledby="f5" hidden>Your images on banners, borders, antenna flags and loading screens.</p>
+          <p role="tabpanel" id="d6" aria-labelledby="f6" hidden>Swap or mute the sounds of the game, and play your own when you score, save, demo, win or lose.</p>
+          <p role="tabpanel" id="d7" aria-labelledby="f7" hidden>Browse and download maps, or add your own. The one you pick loads in place of Underpass in free play.</p>
+          <p role="tabpanel" id="d8" aria-labelledby="f8" hidden>Darker textures, more frames per second or a cleaner look, undone with one click.</p>
+          <p role="tabpanel" id="d9" aria-labelledby="f9" hidden>Score, boost, wins, losses, streak and goals for the session, and every match saved.</p>
+          <p role="tabpanel" id="d10" aria-labelledby="f10" hidden>A small box over the game, with your controller's sticks, triggers and buttons if you want them.</p>
+          <p role="tabpanel" id="d11" aria-labelledby="f11" hidden>Show the match you are in on your Discord profile.</p>
+          <p role="tabpanel" id="d12" aria-labelledby="f12" hidden>Turn plugins on and off, install from a zip or browse BakkesPlugins.</p>
+          <p role="tabpanel" id="d13" aria-labelledby="f13" hidden>Turn packs on and off, add them from a zip, or turn any custom decal into a pack.</p>
+          <p role="tabpanel" id="d14" aria-labelledby="f14" hidden>Whole setups you can switch between and share as a code or a file.</p>
         </div>
       </section>
 
@@ -288,6 +237,14 @@
             <p>The installer is not signed yet, so Windows SmartScreen can show a warning. Choose More info, then Run anyway.</p>
           </li>
         </ul>
+      </section>
+
+      <section class="closing" aria-label="Download">
+        <a class="btn primary big" href="https://github.com/Fayberr/underglow/releases/download/v0.1.0/Underglow_0.1.0_x64-setup.exe">
+          <svg class="win" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.2H0zM7.3 1.2 16 0v7.5H7.3zM0 8.3h6.5v6.3L0 13.7zM7.3 8.3H16V16l-8.7-1.2z" /></svg>
+          Download for Windows
+        </a>
+        <p class="mark" aria-hidden="true">Underglow</p>
       </section>
     </main>
 
