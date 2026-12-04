@@ -41,8 +41,8 @@ Looked at the game's file list on 2026-12-04:
   game mode. Online the server would still play a round ball, so your screen would disagree with
   the match. Ball pictures (already built) stay the safe way to change the ball.
 - **Menu background.** The main menu is its own map (`MENU_Main_p.upk`). An arena put in its
-  place has no spot for your car or the menu camera, so the menu would break. Not built.
-- **Scoreboard and HUD colours.** The scoreboard is a Flash file inside `GFX_HudMatchInfo_SF.upk`.
+  place has no spot for your car or the menu camera, so the menu would most likely break (not tried). Not built.
+- **Scoreboard and HUD colours.** The scoreboard is most likely a Flash (Scaleform) file inside `GFX_HudMatchInfo_SF.upk`.
   Recolouring it means editing that Flash file, which the engine cannot do yet. The boost meter,
   which the engine can edit, is built.
 - **Titles.** Titles come from the game's servers while it runs. Changing what you see would need
