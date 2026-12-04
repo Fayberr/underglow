@@ -22,3 +22,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 underglow-core = { path = "../crates/underglow-core" }
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = ["playsoundapi"] }

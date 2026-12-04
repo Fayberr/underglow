@@ -352,7 +352,7 @@ impl Tracker {
 
 fn update(m: &mut Match, data: &Value) {
     let game = &data["Game"];
-    m.live.arena = text(game, "Arena");
+    m.live.arena = arena_name(&text(game, "Arena"));
     m.live.time_seconds = game["TimeSeconds"].as_i64().unwrap_or(0);
     m.live.overtime = flag(game, "bOvertime");
     m.live.replay = flag(game, "bReplay");
@@ -404,6 +404,14 @@ fn update(m: &mut Match, data: &Value) {
             *m.camera_votes.entry(car).or_default() += 1;
         }
     }
+}
+
+/// "UF_Night_P" becomes "Futura Garden (Night)" for arenas the app knows.
+pub fn arena_name(code: &str) -> String {
+    rl_swapper::map_editor::STANDARD_SOCCAR_MAPS
+        .iter()
+        .find(|m| m.upk_name.trim_end_matches(".upk").eq_ignore_ascii_case(code))
+        .map_or_else(|| code.trim_end_matches("_P").replace('_', " "), |m| m.display_name.to_string())
 }
 
 // ── Session and history ─────────────────────────────────────────────────────
@@ -565,6 +573,8 @@ mod tests {
         assert!(live.players[0].me && !live.players[1].me);
         assert_eq!(live.teams[0].color, "#1873FF");
         assert_eq!(live.teams[1].color, "");
+        assert_eq!(live.arena, "Futura Garden (Night)");
+        assert_eq!(arena_name("Some_New_Arena_P"), "Some New Arena");
 
         let out = t.handle("MatchEnded", &json!({"MatchGuid": "A1", "WinnerTeamNum": 1}), 5);
         assert_eq!(out.cues, vec![Cue::Win]);

@@ -1,6 +1,7 @@
 //! Tauri layer: commands the UI calls, the `ug://` image protocol and app state.
 //! All real work happens in `underglow-core`; this file only wires it to the window.
 
+mod match_stats;
 mod protocol;
 
 use serde::{Deserialize, Serialize};
@@ -48,11 +49,29 @@ pub struct Settings {
     pub online_icons: bool,
     /// Put the original files back once the game Underglow started has closed.
     pub restore_after_game: bool,
+    /// Read the game's own match feed for the Stats page, overlay and moment sounds.
+    pub match_stats: bool,
+    /// Small always-on-top box with the session while a match runs.
+    pub overlay: bool,
+    /// "top-left", "top-right", "bottom-left" or "bottom-right".
+    pub overlay_corner: String,
+    /// Own sound per moment, by imported sound id.
+    pub cue_sounds: match_stats::CueSounds,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { keep_swaps_online: false, start_bakkes_offline: true, bakkes_exe: None, online_icons: true, restore_after_game: false }
+        Self {
+            keep_swaps_online: false,
+            start_bakkes_offline: true,
+            bakkes_exe: None,
+            online_icons: true,
+            restore_after_game: false,
+            match_stats: true,
+            overlay: false,
+            overlay_corner: "top-right".into(),
+            cue_sounds: Default::default(),
+        }
     }
 }
 
@@ -222,9 +241,10 @@ async fn set_install(app: AppHandle, path: String) -> Result<Install, String> {
 }
 
 #[tauri::command]
-fn save_settings(state: tauri::State<'_, AppState>, settings: Settings) -> Result<(), String> {
+fn save_settings(app: AppHandle, state: tauri::State<'_, AppState>, settings: Settings) -> Result<(), String> {
     state.data.lock().map_err(|e| e.to_string())?.settings = settings;
     state.save();
+    match_stats::sync_overlay(app);
     Ok(())
 }
 
@@ -937,6 +957,7 @@ pub fn run() {
             icons: IconCacheManager::new(),
             game_lock: Mutex::new(()),
         })
+        .manage(match_stats::Hub::load())
         .register_asynchronous_uri_scheme_protocol("ug", protocol::handle)
         .setup(|app| {
             let handle = app.handle().clone();
@@ -950,6 +971,8 @@ pub fn run() {
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_game(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || match_stats::watch(handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1004,6 +1027,12 @@ pub fn run() {
             preset_from_code,
             preset_export,
             preset_import,
+            match_stats::stats_info,
+            match_stats::stats_snapshot,
+            match_stats::stats_new_session,
+            match_stats::stats_clear_history,
+            match_stats::stats_enable_feed,
+            match_stats::stats_test_sound,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Underglow");

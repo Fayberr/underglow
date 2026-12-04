@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, emptySetup, type AppStateDto, type EditorData, type Item, type Settings, type Setup } from "./api";
 
-export type Page = "items" | "decals" | "ball" | "boost" | "pictures" | "skies" | "sounds" | "maps" | "plugins" | "packs" | "presets" | "settings";
+export type Page = "items" | "decals" | "ball" | "boost" | "pictures" | "skies" | "sounds" | "maps" | "plugins" | "packs" | "presets" | "stats" | "settings";
 
 export interface Toast {
   id: number;

@@ -128,6 +128,79 @@ export interface Settings {
   bakkesExe: string | null;
   onlineIcons: boolean;
   restoreAfterGame: boolean;
+  matchStats: boolean;
+  overlay: boolean;
+  overlayCorner: Corner;
+  cueSounds: Partial<Record<Cue, string>>;
+}
+
+export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+export type Cue = "myGoal" | "teamGoal" | "theirGoal" | "save" | "epicSave" | "demo" | "win" | "loss";
+
+export interface MatchPlayer {
+  name: string;
+  team: 0 | 1;
+  score: number;
+  goals: number;
+  assists: number;
+  saves: number;
+  shots: number;
+  demos: number;
+  /** Known for your own team only. */
+  boost: number | null;
+  me: boolean;
+}
+
+export interface LiveMatch {
+  arena: string;
+  timeSeconds: number;
+  overtime: boolean;
+  replay: boolean;
+  myTeam: 0 | 1 | null;
+  teams: [{ score: number; color: string }, { score: number; color: string }];
+  players: MatchPlayer[];
+  lastGoal: { scorer: string; speed: number; mine: boolean } | null;
+}
+
+export interface Session {
+  wins: number;
+  losses: number;
+  streak: number;
+  goals: number;
+  assists: number;
+  saves: number;
+  shots: number;
+  demos: number;
+  fastestGoal: number | null;
+}
+
+export interface MatchRecord {
+  endedAt: number;
+  arena: string;
+  playlist: number | null;
+  outcome: "win" | "loss" | "unfinished";
+  overtime: boolean;
+  scoreUs: number;
+  scoreThem: number;
+  points: number;
+  goals: number;
+  assists: number;
+  saves: number;
+  shots: number;
+  demos: number;
+  fastestGoal: number | null;
+}
+
+export interface StatsSnapshot {
+  connected: boolean;
+  live: LiveMatch | null;
+  session: Session;
+}
+
+export interface StatsInfo extends StatsSnapshot {
+  history: MatchRecord[];
+  feed: { port: number; rate: number } | null;
+  sessionStart: number;
 }
 
 export interface BakkesStatus {
@@ -311,6 +384,12 @@ export const api = {
   playOffline: () => call<PlayOutcome>("play_offline"),
   restore: () => call<PlayOutcome>("restore_originals"),
   closeEpic: () => call<void>("close_epic"),
+  statsInfo: () => call<StatsInfo>("stats_info"),
+  statsSnapshot: () => call<StatsSnapshot>("stats_snapshot"),
+  statsNewSession: () => call<void>("stats_new_session"),
+  statsClearHistory: () => call<void>("stats_clear_history"),
+  statsEnableFeed: () => call<void>("stats_enable_feed"),
+  statsTestSound: (id: string) => call<void>("stats_test_sound", { id }),
   workshopOnline: (force: boolean) => call<OnlineMap[]>("workshop_online", { force }),
   workshopLibrary: () => call<LibraryMap[]>("workshop_library"),
   workshopDownload: (item: OnlineMap) => call<LibraryMap>("workshop_download", { item }),

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Bookmark, Boxes, Brush, CheckCircle2, CloudSun, Gauge, Image as ImageIcon, Layers, Map as MapIcon, Minus, Plug, RotateCcw, Settings, Square,
+  Bookmark, Boxes, ChartColumn, Brush, CheckCircle2, CloudSun, Gauge, Image as ImageIcon, Layers, Map as MapIcon, Minus, Plug, RotateCcw, Settings, Square,
   Volleyball, Volume2, X, XCircle, Info, LoaderCircle
 } from "lucide-react";
 import { api, EPIC_MUST_CLOSE, inTauri, listen, type PlayOutcome } from "../api";
@@ -47,6 +47,7 @@ const NAV: { page: Page; label: string; icon: typeof Boxes }[] = [
   { page: "plugins", label: "Plugins", icon: Plug },
   { page: "packs", label: "Packs", icon: Layers },
   { page: "presets", label: "Presets", icon: Bookmark },
+  { page: "stats", label: "Stats", icon: ChartColumn },
 ];
 
 export function Rail() {

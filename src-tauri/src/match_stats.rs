@@ -1,0 +1,318 @@
+//! Reads Rocket League's own match feed while the game runs: live match, session totals,
+//! match history, sounds for moments, and the small always-on-top overlay.
+
+use crate::{logged, AppState};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use underglow_core::game;
+use underglow_core::stats::{self, Cue, Feed, Framer, Live, Record, Session, Tracker};
+use underglow_core::{paths, sounds, util};
+
+pub const OVERLAY: &str = "overlay";
+
+#[derive(Default)]
+pub struct Hub {
+    tracker: Mutex<Tracker>,
+    connected: AtomicBool,
+    session_start: Mutex<u64>,
+    history: Mutex<Vec<Record>>,
+}
+
+fn history_file() -> PathBuf {
+    paths::root().join("stats").join("history.json")
+}
+
+impl Hub {
+    pub fn load() -> Self {
+        let history: Vec<Record> = util::read_json(&history_file()).unwrap_or_default();
+        Self { session_start: Mutex::new(util::now_secs()), history: Mutex::new(history), ..Self::default() }
+    }
+
+    fn session(&self) -> Session {
+        let since = self.session_start.lock().map(|s| *s).unwrap_or(0);
+        self.history.lock().map(|h| stats::summarize(&h, since)).unwrap_or_default()
+    }
+
+    fn add(&self, records: Vec<Record>) {
+        if records.is_empty() {
+            return;
+        }
+        if let Ok(mut h) = self.history.lock() {
+            h.extend(records);
+            let extra = h.len().saturating_sub(stats::MAX_HISTORY);
+            h.drain(..extra);
+            if let Err(e) = util::write_json(&history_file(), &*h) {
+                paths::log(&format!("could not save match history: {e}"));
+            }
+        }
+    }
+
+    fn feed(&self) -> Snapshot {
+        Snapshot {
+            connected: self.connected.load(Ordering::Relaxed),
+            live: self.tracker.lock().ok().and_then(|t| t.live()),
+            session: self.session(),
+        }
+    }
+}
+
+/// What the Stats page and the overlay show. Sent as the `stats` event.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    connected: bool,
+    live: Option<Live>,
+    session: Session,
+}
+
+fn feed_ini(app: &AppHandle) -> Option<PathBuf> {
+    app.path().document_dir().ok().map(|d| stats::ini_path(&d))
+}
+
+fn read_feed(app: &AppHandle) -> Option<Feed> {
+    std::fs::read_to_string(feed_ini(app)?).ok().map(|t| stats::read_feed(&t))
+}
+
+fn wanted(app: &AppHandle) -> bool {
+    app.state::<AppState>().settings().match_stats && game::process_running("RocketLeague.exe")
+}
+
+/// Runs for the whole app life. Sleeps while the game is closed or match stats are off.
+pub fn watch(app: AppHandle) {
+    loop {
+        std::thread::sleep(Duration::from_secs(3));
+        if !wanted(&app) {
+            continue;
+        }
+        let port = read_feed(&app).map_or(stats::DEFAULT_PORT, |f| if f.port == 0 { stats::DEFAULT_PORT } else { f.port });
+        let Ok(stream) = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(1)) else {
+            continue;
+        };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+        set_connected(&app, true);
+        read_until_closed(&app, stream);
+        let hub = app.state::<Hub>();
+        let left = hub.tracker.lock().ok().and_then(|mut t| t.disconnected(util::now_secs()));
+        hub.add(left.into_iter().collect());
+        set_connected(&app, false);
+    }
+}
+
+fn set_connected(app: &AppHandle, on: bool) {
+    app.state::<Hub>().connected.store(on, Ordering::Relaxed);
+    publish(app);
+    sync_overlay(app.clone());
+}
+
+fn publish(app: &AppHandle) {
+    let _ = app.emit("stats", app.state::<Hub>().feed());
+}
+
+fn read_until_closed(app: &AppHandle, mut stream: TcpStream) {
+    let hub = app.state::<Hub>();
+    let mut framer = Framer::default();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut last_sent = Instant::now() - Duration::from_secs(1);
+    loop {
+        let n = match stream.read(&mut buf) {
+            Ok(0) => return,
+            Ok(n) => n,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                if wanted(app) {
+                    continue;
+                }
+                return;
+            }
+            Err(_) => return,
+        };
+        let mut changed = false;
+        let mut important = false;
+        for (event, data) in framer.push(&buf[..n]) {
+            let Ok(out) = hub.tracker.lock().map(|mut t| t.handle(&event, &data, util::now_secs())) else { return };
+            changed |= event == "UpdateState";
+            important |= !out.records.is_empty() || !out.cues.is_empty() || event.starts_with("Match");
+            for cue in &out.cues {
+                play_cue(app, *cue);
+            }
+            hub.add(out.records);
+        }
+        // The game may send many updates a second; the window needs about two.
+        if important || (changed && last_sent.elapsed() >= Duration::from_millis(450)) {
+            last_sent = Instant::now();
+            publish(app);
+        }
+    }
+}
+
+// ── Sounds for moments ──────────────────────────────────────────────────────
+
+fn cue_wav(id: &str) -> Result<PathBuf, String> {
+    let file = paths::root().join("stats").join("sounds").join(format!("{}.wav", util::safe_name(id)));
+    if !file.exists() {
+        util::write_atomic(&file, &sounds::own_wav(id)?)?;
+    }
+    Ok(file)
+}
+
+fn play_cue(app: &AppHandle, cue: Cue) {
+    let settings = app.state::<AppState>().settings();
+    if let Some(id) = settings.cue_sounds.get(&cue) {
+        let _ = logged("play a moment sound", cue_wav(id).and_then(|f| play_wav(&f)));
+    }
+}
+
+/// Plays without waiting. A new sound cuts off the one before, which suits short cues.
+#[cfg(windows)]
+fn play_wav(file: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use winapi::um::playsoundapi::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+    let wide: Vec<u16> = file.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is a NUL-terminated path that outlives the call; with SND_FILENAME
+    // and SND_ASYNC Windows copies what it needs before returning.
+    let ok = unsafe { PlaySoundW(wide.as_ptr(), std::ptr::null_mut(), SND_ASYNC | SND_FILENAME | SND_NODEFAULT) };
+    if ok == 0 {
+        Err("Windows could not play the sound.".into())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn play_wav(_file: &std::path::Path) -> Result<(), String> {
+    Ok(())
+}
+
+// ── Overlay window ──────────────────────────────────────────────────────────
+
+const OVERLAY_SIZE: (f64, f64) = (280.0, 132.0);
+const MARGIN: f64 = 24.0;
+
+/// Shows the overlay while the game's feed is connected and the player wants it, hides it
+/// otherwise. Builds the window on its own thread: building one on the main thread hangs on Windows.
+pub fn sync_overlay(app: AppHandle) {
+    std::thread::spawn(move || {
+        let settings = app.state::<AppState>().settings();
+        let show = settings.overlay && settings.match_stats && app.state::<Hub>().connected.load(Ordering::Relaxed);
+        let existing = app.get_webview_window(OVERLAY);
+        if !show {
+            if let Some(w) = existing {
+                let _ = w.close();
+            }
+            return;
+        }
+        let window = match existing {
+            Some(w) => w,
+            None => {
+                let built = WebviewWindowBuilder::new(&app, OVERLAY, WebviewUrl::App("index.html".into()))
+                    .title("Underglow overlay")
+                    .inner_size(OVERLAY_SIZE.0, OVERLAY_SIZE.1)
+                    .decorations(false)
+                    .transparent(true)
+                    .shadow(false)
+                    .resizable(false)
+                    .always_on_top(true)
+                    .skip_taskbar(true)
+                    .focused(false)
+                    .focusable(false)
+                    .build();
+                match logged("open the overlay", built.map_err(|e| e.to_string())) {
+                    Ok(w) => w,
+                    Err(_) => return,
+                }
+            }
+        };
+        let _ = window.set_ignore_cursor_events(true);
+        if let Ok(Some(monitor)) = window.primary_monitor() {
+            let scale = monitor.scale_factor();
+            let size = monitor.size().to_logical::<f64>(scale);
+            let origin = monitor.position().to_logical::<f64>(scale);
+            let right = settings.overlay_corner.ends_with("right");
+            let bottom = settings.overlay_corner.starts_with("bottom");
+            let x = if right { size.width - OVERLAY_SIZE.0 - MARGIN } else { MARGIN };
+            let y = if bottom { size.height - OVERLAY_SIZE.1 - MARGIN } else { MARGIN };
+            let _ = window.set_position(tauri::LogicalPosition::new(origin.x + x, origin.y + y));
+        }
+    });
+}
+
+// ── Commands ────────────────────────────────────────────────────────────────
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatsInfo {
+    #[serde(flatten)]
+    now: Snapshot,
+    /// Newest first.
+    history: Vec<Record>,
+    /// None when the game has not written its settings file yet.
+    feed: Option<Feed>,
+    session_start: u64,
+}
+
+#[tauri::command]
+pub async fn stats_info(app: AppHandle) -> Result<StatsInfo, String> {
+    crate::blocking(app, |app, _| {
+        let hub = app.state::<Hub>();
+        let history = hub.history.lock().map(|h| h.iter().rev().cloned().collect()).unwrap_or_default();
+        Ok(StatsInfo {
+            now: hub.feed(),
+            history,
+            feed: read_feed(app),
+            session_start: hub.session_start.lock().map(|s| *s).unwrap_or(0),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn stats_snapshot(hub: tauri::State<'_, Hub>) -> Snapshot {
+    hub.feed()
+}
+
+#[tauri::command]
+pub fn stats_new_session(app: AppHandle) {
+    if let Ok(mut s) = app.state::<Hub>().session_start.lock() {
+        *s = util::now_secs();
+    }
+    publish(&app);
+}
+
+#[tauri::command]
+pub fn stats_clear_history(app: AppHandle) -> Result<(), String> {
+    let hub = app.state::<Hub>();
+    hub.history.lock().map_err(|e| e.to_string())?.clear();
+    util::write_json(&history_file(), &Vec::<Record>::new())?;
+    publish(&app);
+    Ok(())
+}
+
+/// Turns the game's feed on. The game reads this file when it starts.
+#[tauri::command]
+pub async fn stats_enable_feed(app: AppHandle) -> Result<(), String> {
+    logged(
+        "switch the match feed on",
+        crate::blocking(app, |app, _| {
+            if game::process_running("RocketLeague.exe") {
+                return Err("Close Rocket League first. It rewrites this setting when it closes.".into());
+            }
+            let ini = feed_ini(app).ok_or("Could not find your Documents folder.")?;
+            let old = std::fs::read_to_string(&ini).unwrap_or_default();
+            util::write_atomic(&ini, stats::enable_feed(&old).as_bytes())
+        })
+        .await,
+    )
+}
+
+#[tauri::command]
+pub async fn stats_test_sound(app: AppHandle, id: String) -> Result<(), String> {
+    crate::blocking(app, move |_, _| cue_wav(&id).and_then(|f| play_wav(&f))).await
+}
+
+pub type CueSounds = BTreeMap<Cue, String>;

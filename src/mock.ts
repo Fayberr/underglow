@@ -76,7 +76,7 @@ const state = (): AppStateDto => ({
     exe: "",
   },
   setup,
-  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, restoreAfterGame: false },
+  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, restoreAfterGame: false, matchStats: true, overlay: true, overlayCorner: "top-right", cueSounds: { myGoal: "a1" } },
   activePreset: null,
   gameRunning: false,
   epicRunning: false,
@@ -107,6 +107,9 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
         ],
         supportsGlow: true,
       } as T;
+    case "stats_info":
+    case "stats_snapshot":
+      return r(mockStats());
     case "graphics_info":
       return {
         presets: [
@@ -195,4 +198,27 @@ export function mockImage(kind: string, key: string): string {
   if (kind !== "icon") shape = `<rect x="0" y="0" width="256" height="256" fill="url(#g)"/>`;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} ${sat}% 70%)"/><stop offset="1" stop-color="hsl(${(hue + 30) % 360} ${sat}% 38%)"/></linearGradient></defs>${shape}</svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function mockStats() {
+  const p = (name: string, team: 0 | 1, goals: number, saves: number, boost: number | null, me = false) => ({
+    name, team, score: goals * 100 + saves * 50 + 40, goals, assists: 0, saves, shots: goals + 1, demos: 0, boost, me,
+  });
+  const rec = (h: number, outcome: "win" | "loss" | "unfinished", us: number, them: number, goals: number, arena: string) => ({
+    endedAt: Math.floor(Date.now() / 1000) - h * 600, arena, playlist: 11, outcome, overtime: h === 3, scoreUs: us, scoreThem: them,
+    points: 300 + goals * 100, goals, assists: 1, saves: 2, shots: goals + 2, demos: h % 2, fastestGoal: goals ? 88 + h * 9.4 : null,
+  });
+  return {
+    connected: true,
+    live: {
+      arena: "Futura Garden (Night)", timeSeconds: 154, overtime: false, replay: false, myTeam: 0,
+      teams: [{ score: 2, color: "#1873FF" }, { score: 1, color: "#C26418" }],
+      players: [p("You", 0, 2, 1, 64, true), p("Teammate", 0, 0, 2, 12), p("Opponent one", 1, 1, 0, null), p("Opponent two", 1, 0, 1, null)],
+      lastGoal: { scorer: "You", speed: 112.4, mine: true },
+    },
+    session: { wins: 4, losses: 2, streak: 2, goals: 9, assists: 3, saves: 11, shots: 17, demos: 2, fastestGoal: 131.6 },
+    history: [rec(1, "win", 3, 1, 2, "Futura Garden (Night)"), rec(2, "win", 2, 1, 1, "Mannfield"), rec(3, "loss", 2, 3, 1, "DFH Stadium"), rec(4, "unfinished", 0, 1, 0, "Neo Tokyo"), rec(5, "loss", 0, 2, 0, "Champions Field")],
+    feed: { port: 49123, rate: 1 },
+    sessionStart: Math.floor(Date.now() / 1000) - 7200,
+  };
 }

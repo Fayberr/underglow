@@ -12,6 +12,7 @@ import { SettingsPage } from "./pages/Settings";
 import { PicturesPage } from "./pages/Pictures";
 import { SkiesPage } from "./pages/Skies";
 import { SoundsPage } from "./pages/Sounds";
+import { StatsPage } from "./pages/Stats";
 
 export function App() {
   const { st, page } = useApp();
@@ -45,6 +46,8 @@ export function App() {
           <PacksPage />
         ) : page === "presets" ? (
           <PresetsPage />
+        ) : page === "stats" ? (
+          <StatsPage />
         ) : (
           <SettingsPage />
         )}

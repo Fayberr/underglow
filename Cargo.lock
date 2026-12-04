@@ -4887,6 +4887,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "underglow-core",
+ "winapi",
 ]
 
 [[package]]
