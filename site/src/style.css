@@ -1,0 +1,919 @@
+/* Underglow website. Same tokens as the app (src/styles.css in the repo root): near-grayscale surfaces,
+   Archivo with its wide axis for display type, glass only on floating things (nav, dock).
+   The one loud element is the hero: the wordmark standing on a lit turntable. Its light color
+   (--glow) is picked from the game's rarity colors and tints the rest of the page. */
+
+@property --glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #a26bff;
+}
+
+:root {
+  --bg: #0c0c0e;
+  --panel: #141417;
+  --raised: #1c1c20;
+  --raised-2: #232328;
+  --line: #2a2a30;
+  --line-soft: #202025;
+  --text: #ededee;
+  --muted: #9a9aa2;
+  --faint: #6b6b73;
+  --ok: #7fd9a8;
+  --warn: #f2c46d;
+  --wide: 125%;
+  --semi: 112%;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --measure: 1180px;
+  --glow: #a26bff;
+  --glow-soft: color-mix(in oklab, var(--glow) 55%, transparent);
+  color-scheme: dark;
+  transition: --glow 700ms var(--ease);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 96px;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Archivo Variable", system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--glow) 70%, white);
+  outline-offset: 3px;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ul,
+figure {
+  margin: 0;
+}
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -60px;
+  z-index: 50;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 650;
+  text-decoration: none;
+}
+.skip:focus {
+  top: 16px;
+}
+
+/* ── Glass, buttons ─────────────────────────────────────────────────────── */
+
+.glass {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.015) 42%, rgba(255, 255, 255, 0.03)),
+    rgba(20, 20, 24, 0.58);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 24px 60px -24px rgba(0, 0, 0, 0.8);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 160ms var(--ease),
+    border-color 160ms var(--ease),
+    color 160ms var(--ease),
+    box-shadow 300ms var(--ease);
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn.primary {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+.btn.primary:hover {
+  background: #fff;
+}
+.btn.quiet {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.btn.quiet:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+.btn.big {
+  height: 50px;
+  padding: 0 24px;
+  font-size: 15.5px;
+}
+.btn.primary.big {
+  box-shadow: 0 10px 40px -12px var(--glow-soft);
+}
+.btn .win {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+
+/* ── Navigation ─────────────────────────────────────────────────────────── */
+
+.nav-wrap {
+  position: fixed;
+  inset: 14px 0 auto;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  padding: 0 14px;
+  pointer-events: none;
+}
+.nav {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 860px);
+  padding: 6px 6px 6px 16px;
+  border-radius: 999px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-stretch: var(--wide);
+  font-weight: 760;
+  font-size: 15px;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  margin-right: auto;
+}
+.brand-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--raised-2);
+  position: relative;
+  overflow: hidden;
+  flex: none;
+}
+.brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: auto 2px 2px;
+  height: 5px;
+  border-radius: 4px;
+  background: var(--glow);
+  filter: blur(1.5px);
+}
+.nav-links {
+  display: flex;
+  gap: 2px;
+}
+.nav-links a {
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 160ms var(--ease), background 160ms var(--ease);
+}
+.nav-links a:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+.nav-cta {
+  height: 36px;
+}
+
+/* ── Hero: the wordmark on a lit turntable ──────────────────────────────── */
+
+.hero {
+  position: relative;
+  padding: 150px 20px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.stage {
+  --lx: 0;
+  --mark-size: clamp(54px, 13.2vw, 196px);
+  position: relative;
+  width: min(100%, 1240px);
+  display: grid;
+  justify-items: center;
+}
+
+.mark {
+  font-stretch: var(--wide);
+  font-weight: 820;
+  font-size: var(--mark-size, clamp(54px, 13.2vw, 196px));
+  line-height: 0.86;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+  background: linear-gradient(
+    180deg,
+    #fbfbfc 0%,
+    #dcdce0 48%,
+    color-mix(in oklab, var(--glow) 55%, #ffffff) 86%,
+    color-mix(in oklab, var(--glow) 85%, #ffffff) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  position: relative;
+  z-index: 2;
+  /* Room for the tail of the g: background-clip: text paints nothing outside the box. */
+  padding: 0 0.04em 0.2em;
+}
+
+/* The turntable: a dark glossy ellipse with a lit rim, sitting just under the letters. */
+.disc {
+  position: relative;
+  z-index: 1;
+  width: min(108%, 1240px);
+  aspect-ratio: 7 / 1;
+  margin-top: calc(var(--mark-size) * -0.36);
+  border-radius: 50%;
+  overflow: hidden;
+  background:
+    radial-gradient(60% 90% at 50% 20%, color-mix(in oklab, var(--glow) 22%, #18181c), transparent 70%),
+    linear-gradient(180deg, #1a1a1f, #0e0e11 70%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 0 color-mix(in oklab, var(--glow) 70%, transparent),
+    inset 0 -18px 40px -16px var(--glow-soft),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* The letters mirrored in the polished top of the turntable, squashed for the angle we look at it from.
+   Offsets are in em of the wordmark: its baseline sits 0.284em above its box bottom, and the disc starts
+   0.36em above that bottom, so the mirror line (the baseline) is 0.076em into the disc. */
+.mark-reflect {
+  position: absolute;
+  left: 50%;
+  top: calc(0.076em - 0.776em);
+  transform: translateX(-50%) scaleY(-0.62);
+  transform-origin: 50% 0.776em;
+  opacity: 0.32;
+  filter: blur(1.4px);
+  -webkit-mask-image: linear-gradient(to top, transparent 0.2em, #000 0.29em, transparent 0.8em);
+  mask-image: linear-gradient(to top, transparent 0.2em, #000 0.29em, transparent 0.8em);
+}
+
+/* A bright band where the light leaves the rim. */
+.stage::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  bottom: -26px;
+  width: 64%;
+  height: 52px;
+  translate: calc(-50% + var(--lx) * 3%) 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--glow) 80%, white), transparent);
+  filter: blur(18px);
+  opacity: 0.75;
+  pointer-events: none;
+  transition: translate 900ms var(--ease);
+}
+
+/* The underglow itself: light spilling out from beneath the turntable. */
+.pool {
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  bottom: -70%;
+  width: 96%;
+  height: 120%;
+  translate: calc(-50% + var(--lx) * 4%) 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--glow), transparent);
+  opacity: 0.6;
+  filter: blur(50px);
+  pointer-events: none;
+  transition: translate 900ms var(--ease);
+}
+
+.hero-copy {
+  position: relative;
+  z-index: 2;
+  margin-top: 54px;
+  display: grid;
+  justify-items: center;
+  gap: 26px;
+}
+.lede {
+  max-width: 34em;
+  font-size: clamp(18px, 1.6vw, 21px);
+  line-height: 1.5;
+  color: #d4d4d8;
+  text-wrap: balance;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.fine {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.picker {
+  margin-top: 40px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.swatches {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line-soft);
+}
+.swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  transition: transform 200ms var(--ease), box-shadow 200ms var(--ease);
+}
+.swatch span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.swatch:hover {
+  transform: scale(1.12);
+}
+.swatch[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 3.5px var(--c),
+    0 0 18px var(--c);
+}
+.picker-name {
+  min-width: 7.5em;
+  text-align: left;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* App screenshots sit in a window frame, lit from below like everything else. */
+.window {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 40px 100px -40px rgba(0, 0, 0, 0.9),
+    0 30px 90px -50px var(--glow-soft);
+}
+.hero-window {
+  position: relative;
+  z-index: 2;
+  margin-top: 64px;
+  width: min(100%, var(--measure));
+}
+
+/* Load: letters first, then the light switches on under them. Nothing loops. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+  .mark:not(.mark-reflect) {
+    animation: rise 1100ms var(--ease) both;
+  }
+  .disc {
+    animation: fade 900ms 250ms var(--ease) both;
+  }
+  .pool,
+  .stage::after {
+    animation: light-on 1600ms 450ms var(--ease) both;
+  }
+  .hero-copy,
+  .picker,
+  .hero-window {
+    animation: fade 900ms 700ms var(--ease) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  :root,
+  .pool,
+  .swatch,
+  .btn {
+    transition: none;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.12em);
+    letter-spacing: 0.01em;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes light-on {
+  0% {
+    opacity: 0;
+    scale: 0.35 0.6;
+  }
+  55% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0.6;
+    scale: 1 1;
+  }
+}
+
+/* ── Sections ───────────────────────────────────────────────────────────── */
+
+.section {
+  width: min(100% - 40px, var(--measure));
+  margin: 0 auto;
+  padding-top: 150px;
+}
+.section-head {
+  display: grid;
+  gap: 14px;
+  max-width: 40em;
+  margin-bottom: 40px;
+}
+.title {
+  font-stretch: var(--wide);
+  font-weight: 760;
+  font-size: clamp(32px, 4.4vw, 54px);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.section-head p {
+  color: var(--muted);
+  font-size: 18px;
+  max-width: 36em;
+}
+
+/* The dock, as in the app. */
+.dock-demo {
+  display: grid;
+  justify-items: center;
+  gap: 28px;
+  padding: 64px 20px 56px;
+  border-radius: 22px;
+  border: 1px solid var(--line-soft);
+  background:
+    radial-gradient(70% 70% at 50% 120%, color-mix(in oklab, var(--glow) 18%, transparent), transparent),
+    var(--panel);
+  overflow: hidden;
+}
+.dock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 18px;
+  border-radius: 999px;
+  max-width: 100%;
+}
+.dock-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 10px;
+  text-align: left;
+  min-width: 15.5em;
+}
+.dock-text {
+  display: grid;
+  line-height: 1.25;
+}
+.dock-text b {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.dock-text span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--ok);
+  box-shadow: 0 0 10px rgba(127, 217, 168, 0.5);
+}
+.dot.warn {
+  background: var(--warn);
+  box-shadow: 0 0 10px rgba(242, 196, 109, 0.5);
+}
+.dock-sep {
+  width: 1px;
+  height: 26px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 0 4px;
+}
+.dock .btn {
+  position: relative;
+}
+.dock .btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dock .btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.dock .btn.ghost:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.dock .btn.offline {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.dock .btn.offline:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+.dock .btn.primary {
+  padding: 0 20px;
+}
+.dock .btn[aria-selected="true"] {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 3.5px color-mix(in oklab, var(--glow) 80%, white),
+    0 8px 30px -6px var(--glow-soft);
+}
+.dock .btn.ghost[aria-selected="true"] {
+  color: var(--text);
+}
+
+.dock-panels {
+  max-width: 40em;
+  text-align: center;
+}
+.dock-panel h3 {
+  font-stretch: var(--semi);
+  font-weight: 700;
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+.dock-panel p {
+  color: #c9c9ce;
+  text-wrap: pretty;
+}
+
+/* Tour */
+.tour-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  margin-bottom: 26px;
+}
+.tour-tabs button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 160ms var(--ease), background 160ms var(--ease);
+}
+.tour-tabs button:hover {
+  color: var(--text);
+}
+.tour-tabs button[aria-selected="true"] {
+  color: var(--text);
+  background: var(--raised-2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.tour-text {
+  max-width: 40em;
+  min-height: 3.1em;
+  margin-bottom: 26px;
+  color: #c9c9ce;
+  font-size: 18px;
+  text-wrap: pretty;
+}
+.tour-panel:not([hidden]) .window {
+  animation: swap 420ms var(--ease) both;
+}
+@keyframes swap {
+  from {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-panel:not([hidden]) .window {
+    animation: none;
+  }
+}
+.note {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--faint);
+}
+
+/* Everything list: four quiet columns, no boxes. */
+.groups {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 40px 36px;
+}
+.group h3 {
+  font-stretch: var(--semi);
+  font-weight: 700;
+  font-size: 17px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.group h3::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 32px;
+  height: 1px;
+  background: var(--glow);
+}
+.group dt {
+  font-weight: 650;
+  font-size: 15.5px;
+}
+.group dd {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+
+/* Before you install */
+.facts {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+}
+.facts li {
+  padding: 26px 32px 30px 0;
+  border-bottom: 1px solid var(--line);
+}
+.facts li:nth-child(even) {
+  padding-left: 32px;
+  padding-right: 0;
+  border-left: 1px solid var(--line);
+}
+.facts h3 {
+  font-stretch: var(--semi);
+  font-weight: 700;
+  font-size: 19px;
+  margin-bottom: 8px;
+}
+.facts p {
+  color: var(--muted);
+  max-width: 34em;
+}
+
+/* Footer */
+.footer {
+  margin-top: 160px;
+  border-top: 1px solid var(--line-soft);
+  position: relative;
+  overflow: hidden;
+}
+.footer::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  width: min(70%, 700px);
+  height: 1px;
+  translate: -50% 0;
+  background: linear-gradient(90deg, transparent, var(--glow), transparent);
+}
+.footer-inner {
+  width: min(100% - 40px, var(--measure));
+  margin: 0 auto;
+  padding: 40px 0 56px;
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.footer-inner p {
+  max-width: 62em;
+}
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-stretch: var(--wide);
+  font-weight: 760;
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+.footer a {
+  color: var(--text);
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.3);
+}
+.footer a:hover {
+  text-decoration-color: var(--glow);
+}
+
+/* 404 */
+.lost {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 22px;
+  padding: 40px 20px;
+  text-align: center;
+}
+.lost .mark {
+  font-size: clamp(80px, 22vw, 240px);
+}
+.lost p {
+  color: var(--muted);
+}
+
+/* ── Smaller screens ────────────────────────────────────────────────────── */
+
+@media (max-width: 1000px) {
+  .groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  body {
+    font-size: 16px;
+  }
+  .nav-links {
+    display: none;
+  }
+  .hero {
+    padding-top: 120px;
+  }
+  .stage {
+    --mark-size: clamp(44px, 14.5vw, 120px);
+  }
+  .mark {
+    font-stretch: var(--semi);
+  }
+  .disc {
+    width: 112%;
+    aspect-ratio: 5 / 1;
+  }
+  .picker {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .picker-name {
+    text-align: center;
+  }
+  .swatch {
+    width: 30px;
+    height: 30px;
+  }
+  .section {
+    padding-top: 110px;
+  }
+  .dock-demo {
+    padding: 36px 12px 34px;
+  }
+  .dock {
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 24px;
+    padding: 10px;
+  }
+  .dock-status {
+    width: 100%;
+    justify-content: center;
+    padding: 4px 0 8px;
+  }
+  .dock-sep {
+    display: none;
+  }
+  .dock .btn {
+    flex: 1 1 auto;
+  }
+  .tour-tabs {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tour-tabs button {
+    flex: none;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  .groups,
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .facts li,
+  .facts li:nth-child(even) {
+    padding: 22px 0 24px;
+    border-left: 0;
+  }
+}
+
+/* The turntable is wider than the screen on phones; keep it from making the page scroll sideways. */
+.hero {
+  overflow-x: clip;
+}

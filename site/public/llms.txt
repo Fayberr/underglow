@@ -1,0 +1,14 @@
+# Underglow
+
+> A free, open source Rocket League customizer for Windows (Steam and Epic Games). It changes game files on the player's own PC only and puts every original file back with one click.
+
+- Item swaps with paint, second color and glow; custom decals with a 3D preview; ball and boost meter styles; skies, pictures and sounds; workshop maps; graphics presets.
+- Match stats, an overlay with optional controller input, own sounds on goals, saves, demos, wins and losses, and an optional Discord status.
+- BakkesMod plugin and AlphaConsole pack management, presets shared as a code or a file.
+- Play offline starts the game without Easy Anti-Cheat with the setup applied. Play online starts it normally with original files. Restore originals puts every changed file back.
+- Early version 0.1.0: most features are not yet tested in a match.
+
+## Links
+
+- Download: https://github.com/Fayberr/underglow/releases/download/v0.1.0/Underglow_0.1.0_x64-setup.exe
+- Source: https://github.com/Fayberr/underglow
