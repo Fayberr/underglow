@@ -104,22 +104,40 @@ pub fn process_running(exe_name: &str) -> bool {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let out = std::process::Command::new("tasklist")
-            .args(["/FI", &format!("IMAGENAME eq {exe_name}"), "/NH", "/FO", "CSV"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
-        if let Ok(o) = out {
-            let s = String::from_utf8_lossy(&o.stdout).to_lowercase();
-            return s.contains(&format!("\"{}\"", exe_name.to_lowercase()));
-        }
-        false
+        snapshot_has_process(exe_name)
     }
     #[cfg(not(windows))]
     {
         let _ = exe_name;
         false
+    }
+}
+
+/// Reads the Windows process list directly. Starting `tasklist` for this took about 150 ms a time.
+#[cfg(windows)]
+fn snapshot_has_process(exe_name: &str) -> bool {
+    use winapi::um::handleapi::{CloseHandle, INVALID_HANDLE_VALUE};
+    use winapi::um::tlhelp32::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    // SAFETY: `entry` is zeroed plain data with `dwSize` set as the API requires, and the
+    // snapshot handle is checked before use and closed exactly once.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut found = false;
+        let mut more = Process32FirstW(snap, &mut entry);
+        while more != 0 && !found {
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+            found = String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case(exe_name);
+            more = Process32NextW(snap, &mut entry);
+        }
+        CloseHandle(snap);
+        found
     }
 }
 

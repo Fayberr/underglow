@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, emptySetup, type AppStateDto, type EditorData, type Item, type Setup } from "./api";
+import { api, emptySetup, type AppStateDto, type EditorData, type Item, type Settings, type Setup } from "./api";
 
 export type Page = "items" | "decals" | "ball" | "boost" | "maps" | "plugins" | "packs" | "presets" | "settings";
 
@@ -30,6 +30,8 @@ interface Ctx {
   updateSetup: (fn: (s: Setup) => Setup) => void;
   replaceSetup: (s: Setup, presetId: string | null) => void;
   refresh: () => Promise<void>;
+  /** Shows a changed setting at once, before the app has saved it and read its state again. */
+  patchSettings: (patch: Partial<Settings>) => void;
   reloadCatalog: () => Promise<void>;
   toast: (kind: Toast["kind"], title: string, detail?: string) => void;
   toasts: Toast[];
@@ -69,9 +71,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 
+  // Only the newest state read counts, so a slow older one cannot undo a newer change.
+  const latest = useRef(0);
+  const polling = useRef(false);
+
   const refresh = useCallback(async () => {
+    const mine = ++latest.current;
     try {
       const s = await api.state();
+      if (mine !== latest.current) return;
       setSt(s);
       if (!loaded.current) {
         loaded.current = true;
@@ -92,9 +100,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
     reloadCatalog().catch((e) => toast("bad", "Could not load the item catalog", (e as Error).message));
-    const t = setInterval(() => void refresh(), 4000);
+    // Never stack polls, and do nothing while the window is out of sight (for example in game).
+    const t = setInterval(() => {
+      if (polling.current || document.hidden) return;
+      polling.current = true;
+      void refresh().finally(() => {
+        polling.current = false;
+      });
+    }, 4000);
     return () => clearInterval(t);
   }, [refresh, reloadCatalog, toast]);
+
+  const patchSettings = useCallback((patch: Partial<Settings>) => {
+    latest.current++;
+    setSt((prev) => (prev ? { ...prev, settings: { ...prev.settings, ...patch } } : prev));
+  }, []);
 
   const persist = useCallback(
     (s: Setup, preset: string | null) => {
@@ -144,7 +164,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
   const value: Ctx = {
-    st, items, byId, editor, setup, activePreset, page, setPage, updateSetup, replaceSetup, refresh, reloadCatalog,
+    st, items, byId, editor, setup, activePreset, page, setPage, updateSetup, replaceSetup, refresh, patchSettings, reloadCatalog,
     toast, toasts, dismiss, confirm, confirmState, setGlow, busy, setBusy,
   };
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

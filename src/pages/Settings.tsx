@@ -8,18 +8,20 @@ import { useApp } from "../store";
 const platformName = (p: Install["platform"]) => (p === "steam" ? "Steam" : p === "epic" ? "Epic Games" : "Custom folder");
 
 export function SettingsPage() {
-  const { st, refresh, reloadCatalog, toast } = useApp();
+  const { st, refresh, patchSettings, reloadCatalog, toast } = useApp();
   const [found, setFound] = useState<Install[] | null>(null);
   if (!st) return null;
   const s = st.settings;
 
   async function save(patch: Partial<Settings>) {
+    patchSettings(patch);
     try {
       await api.saveSettings({ ...s, ...patch });
       await refresh();
       if ("onlineIcons" in patch) await reloadCatalog();
     } catch (e) {
       toast("bad", "Could not save the setting", (e as Error).message);
+      await refresh();
     }
   }
 
@@ -113,8 +115,8 @@ export function SettingsPage() {
               <Toggle
                 checked={s.keepSwapsOnline}
                 onChange={(v) => void save({ keepSwapsOnline: v })}
-                title="Keep item swaps when playing online"
-                detail="Play online then starts the game without putting the original files back first."
+                title="Keep my changes when playing online"
+                detail="Play online then leaves your swaps, decals, ball, boost meter and map in place instead of putting the original files back first."
               />
               {s.keepSwapsOnline && (
                 <Notice>

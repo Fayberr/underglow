@@ -17,5 +17,8 @@ zip = { version = "2.2", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
 
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = ["tlhelp32", "handleapi"] }
+
 [dev-dependencies]
 tempfile = "3"

@@ -33,7 +33,7 @@ use underglow_core::{assets, util};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// Keep item swaps in place for Play Online. Off by default: not checked against EAC.
+    /// Keep every file change (not only item swaps) in place for Play Online. Off by default: not checked against EAC.
     pub keep_swaps_online: bool,
     pub start_bakkes_offline: bool,
     pub bakkes_exe: Option<PathBuf>,

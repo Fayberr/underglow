@@ -79,12 +79,18 @@ fn watched_dirs(install: &Install) -> Vec<PathBuf> {
     ]
 }
 
+/// The files directly inside `dir`. The type comes from the directory listing itself: asking the
+/// disk about each of the ~21,000 game files took 6 seconds on Windows, and this runs on every
+/// status update. Only links are followed up one by one.
 fn list_files(dir: &Path) -> Vec<PathBuf> {
     fs::read_dir(dir)
         .map(|rd| {
             rd.flatten()
-                .map(|e| e.path())
-                .filter(|p| p.is_file())
+                .filter_map(|e| {
+                    let t = e.file_type().ok()?;
+                    let path = e.path();
+                    (t.is_file() || (t.is_symlink() && path.is_file())).then_some(path)
+                })
                 .collect()
         })
         .unwrap_or_default()
