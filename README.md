@@ -2,6 +2,8 @@
 
 A Windows app for customizing Rocket League on Steam and Epic Games. It changes how the game looks on your own PC only, and puts every original file back with one button.
 
+This is an early version. Most features have not been tested in game yet.
+
 ## What it does
 
 - **Item swaps.** Show any car, wheels, boost, goal explosion, topper and more in place of an item you own, with an optional paint color.
@@ -15,10 +17,10 @@ A Windows app for customizing Rocket League on Steam and Epic Games. It changes 
 ## Play online, play offline, restore
 
 - **Play offline** puts the original files back, applies your whole setup, starts BakkesMod if you want it, and starts Rocket League without Easy Anti-Cheat (`-noeac`). On Epic the launch option is set in the Epic Games Launcher settings, which needs the launcher closed for a moment.
-- **Play online** puts every original file back, removes `-noeac` again and starts Rocket League normally with anti-cheat.
+- **Play online** puts every original file back, removes `-noeac` again and starts Rocket League normally with anti-cheat. If you switch on "Keep my changes when playing online" in Settings (off by default), your changed files stay in place instead.
 - **Restore originals** puts every changed game file back without starting anything.
 
-Underglow keeps a journal of every file it touches, so restoring works even after a crash. Changed game files must never be used in online matches: they are against Psyonix's rules and can get an account banned.
+Underglow keeps a journal of every file it touches, so restoring works even after a crash. Using changed game files in online matches may break Psyonix's rules and put your account at risk. Whether it works or is safe with anti-cheat on has not been tested, so leave that setting off unless you accept the risk.
 
 ## Building
 
