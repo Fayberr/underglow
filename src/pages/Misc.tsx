@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Play, Trash2, Upload } from "lucide-react";
-import { api, type Corner, type Cue, type Settings } from "../api";
+import { api, type Corner, type Cue, type Rgb, type Settings } from "../api";
 import { Notice, Toggle } from "../components/ui";
 import { AUDIO_FILTER, openLink, pickFile } from "../files";
+import { hexRgb, rgbHex } from "../lib";
 import { useApp } from "../store";
 
 const CUES: { cue: Cue; label: string }[] = [
@@ -22,6 +23,9 @@ const CORNERS: { id: Corner; label: string }[] = [
   { id: "bottom-left", label: "Bottom left" },
   { id: "bottom-right", label: "Bottom right" },
 ];
+
+/** Strong colors for a first try, so it is obvious in game whether the field follows. */
+const TEST_COLORS: { blue: Rgb; orange: Rgb } = { blue: [0, 255, 80], orange: [255, 40, 180] };
 
 const validDiscordId = (id: string) => /^\d{17,20}$/.test(id.trim());
 
@@ -184,6 +188,35 @@ export function MiscPage() {
                   );
                 })}
               </div>
+            </section>
+
+            <section className="panel section">
+              <h2 className="title">Team colors (test)</h2>
+              <Toggle
+                checked={!!setup.teamColors}
+                onChange={(v) => {
+                  updateSetup((x) => ({ ...x, teamColors: v ? TEST_COLORS : null }));
+                  toast("ok", v ? "Team colors added" : "Team colors removed", v ? "You will see it after Play offline." : undefined);
+                }}
+                title="Use your own team colors"
+                detail="Experimental: whether the arena follows has not been seen yet. It changes the game's main code file, so it is only used for Play offline, left out online, and put back as soon as you close the game."
+              />
+              {setup.teamColors &&
+                (["blue", "orange"] as const).map((side) => (
+                  <label key={side} className="row">
+                    <b className="grow" style={{ fontSize: 13, fontWeight: 600 }}>
+                      {side === "blue" ? "Instead of blue" : "Instead of orange"}
+                    </b>
+                    <span className="small num">{rgbHex(setup.teamColors![side]).toUpperCase()}</span>
+                    <input
+                      type="color"
+                      className="color-input"
+                      value={rgbHex(setup.teamColors![side])}
+                      onChange={(e) => updateSetup((x) => ({ ...x, teamColors: { ...(x.teamColors ?? TEST_COLORS), [side]: hexRgb(e.target.value) } }))}
+                    />
+                  </label>
+                ))}
+              {setup.teamColors && <Notice>Do not start an online match from the game you opened with Play offline. Close it and use Play online instead.</Notice>}
             </section>
 
             <section className="panel section">

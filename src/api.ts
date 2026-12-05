@@ -126,6 +126,8 @@ export interface Setup {
   acPacks: string[] | null;
   /** Older setups do not have it. */
   hideDemolitions?: boolean;
+  /** Play offline only. */
+  teamColors?: { blue: Rgb; orange: Rgb } | null;
 }
 
 export interface Settings {

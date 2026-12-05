@@ -16,7 +16,7 @@ use rl_swapper::custom_studio::{
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
-    inject_custom_sky_batch, inject_custom_sky_into_arena, inject_custom_splash_bmp, hide_demolition_effect, list_sky_arenas,
+    inject_custom_sky_batch, inject_custom_sky_into_arena, inject_custom_splash_bmp, hide_demolition_effect, list_sky_arenas, set_team_colours, TEAM_COLOUR_PACKAGE,
     HudStudioConfig, RL_FLAG_ASPECT,
 };
 use rl_swapper::upk_engine::{
@@ -186,6 +186,38 @@ pub struct Setup {
     /// No fire and smoke where a car is demolished.
     #[serde(default)]
     pub hide_demolitions: bool,
+    /// Own colours for the two teams. Changes the game's code package, so only ever used for Play offline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_colors: Option<TeamColors>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TeamColors {
+    pub blue: [u8; 3],
+    pub orange: [u8; 3],
+}
+
+/// Written when team colours go into the game: the fingerprint of the changed code package, so it can be put back
+/// once the game has closed, and only while it is still exactly what was written.
+fn team_marker() -> std::path::PathBuf {
+    crate::paths::root().join("team-colours-applied")
+}
+
+pub fn team_colours_applied() -> bool {
+    team_marker().exists()
+}
+
+/// Puts the original code package back if ours is still there. True when it did.
+pub fn restore_team_colours(install: &Install) -> bool {
+    let Ok(ours) = std::fs::read_to_string(team_marker()) else { return false };
+    let target = install.cooked.join(TEAM_COLOUR_PACKAGE);
+    let still_ours = crate::util::sha256_file(&target).is_some_and(|now| now == ours.trim());
+    let restored = still_ours && rl_swapper::upk_engine::restore_single_package(&target);
+    // Gone already (restored, or replaced by a game update): nothing left to watch either way.
+    if restored || !still_ours {
+        let _ = std::fs::remove_file(team_marker());
+    }
+    restored
 }
 
 fn version() -> u32 {
@@ -226,6 +258,7 @@ impl Setup {
             + usize::from(self.loading.is_some())
             + self.sounds.len()
             + usize::from(self.hide_demolitions)
+            + usize::from(self.team_colors.is_some())
     }
     /// Every imported sound reference, like `images_mut`.
     pub fn sounds_mut(&mut self) -> impl Iterator<Item = &mut String> {
@@ -521,6 +554,15 @@ pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
         step(r, &mut rep, &mut done);
     }
     // After the ball: both change the same mode packages, and this one builds on the file as it is.
+    if let Some(t) = setup.team_colors {
+        let r = run_op(install, journal, "Team colors", || {
+            let message = set_team_colours(&install.cooked, t.blue, t.orange)?;
+            let written = crate::util::sha256_file(&install.cooked.join(TEAM_COLOUR_PACKAGE)).ok_or("Could not read the changed file back")?;
+            std::fs::write(team_marker(), written).map_err(|e| e.to_string())?;
+            Ok(message)
+        });
+        step(r, &mut rep, &mut done);
+    }
     if setup.hide_demolitions {
         let r = run_op(install, journal, "Hide demolitions", || hide_demolition_effect(&install.cooked));
         step(r, &mut rep, &mut done);
