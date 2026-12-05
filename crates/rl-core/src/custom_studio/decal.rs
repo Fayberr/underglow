@@ -52,7 +52,10 @@ impl AcAssetStore {
             if entry.is_dir() {
                 continue;
             }
-            let raw_name = entry.name().replace('\\', "/");
+            let raw_name = match entry.name() {
+                Ok(n) => n.replace('\\', "/"),
+                Err(_) => continue,
+            };
             if raw_name.to_lowercase().contains("__macosx/") {
                 continue;
             }

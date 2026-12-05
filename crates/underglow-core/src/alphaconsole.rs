@@ -202,7 +202,7 @@ pub fn import_zip_in(active: &Path, zip_bytes: &[u8], fallback_name: &str) -> Re
         if e.is_dir() {
             continue;
         }
-        let Some(rel) = safe_relative(e.name()) else { continue };
+        let Some(rel) = e.name().ok().and_then(|n| safe_relative(&n)) else { continue };
         if rel.components().any(|c| c.as_os_str() == "__MACOSX") {
             continue;
         }

@@ -445,7 +445,7 @@ pub fn import_workshop_file_or_zip(src_path: &Path, display_name_override: Optio
             if !zf.is_file() {
                 continue;
             }
-            let zname = zf.name().to_string();
+            let zname = zf.name().map_err(|e| e.to_string())?.to_string();
             let base_nm = Path::new(&zname)
                 .file_name()
                 .unwrap_or_default()
@@ -1448,7 +1448,8 @@ where
             if !zf.is_file() {
                 continue;
             }
-            let base_nm = Path::new(zf.name())
+            let zname = zf.name().map_err(|e| e.to_string())?.to_string();
+            let base_nm = Path::new(&zname)
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()

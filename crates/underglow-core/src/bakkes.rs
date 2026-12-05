@@ -188,7 +188,7 @@ pub fn install_zip_in(root: &Path, zip_bytes: &[u8]) -> Result<Vec<String>, Stri
         if entry.is_dir() {
             continue;
         }
-        let Some(rel) = safe_relative(entry.name()) else { continue };
+        let Some(rel) = entry.name().ok().and_then(|n| safe_relative(&n)) else { continue };
         let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
         let allowed = matches!(first.as_deref(), Some("plugins") | Some("data"))
             || (first.as_deref() == Some("cfg") && rel.components().count() > 2);

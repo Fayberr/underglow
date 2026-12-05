@@ -228,7 +228,7 @@ pub fn import_file(src: &Path) -> Result<Preset, String> {
     let mut remap: Vec<(String, String)> = Vec::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        let Some(rel) = safe_relative(entry.name()) else { continue };
+        let Some(rel) = entry.name().ok().and_then(|n| safe_relative(&n)) else { continue };
         if entry.size() > MAX_PRESET_ENTRY {
             return Err("The preset contains a file that is too large".into());
         }
