@@ -5,6 +5,7 @@ mod discord_status;
 mod match_stats;
 mod pad;
 mod protocol;
+mod hung_game;
 mod updates;
 
 use serde::{Deserialize, Serialize};
@@ -1006,6 +1007,7 @@ pub fn run() {
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_game(handle));
+            std::thread::spawn(hung_game::watch);
             let handle = app.handle().clone();
             std::thread::spawn(move || match_stats::watch(handle));
             let handle = app.handle().clone();
