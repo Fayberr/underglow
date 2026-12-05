@@ -264,7 +264,96 @@ pub fn sync_overlay(app: AppHandle) {
             let y = if bottom { size.height - height - MARGIN } else { MARGIN };
             let _ = window.set_position(tauri::LogicalPosition::new(origin.x + x, origin.y + y));
         }
+        // A new window starts visible: hide it at once unless the game is in front.
+        front::follow(&window, &mut front::Seen::default());
     });
+}
+
+/// The overlay belongs over the game only: hidden whenever another window is in front.
+pub fn watch_focus(app: AppHandle) {
+    let mut seen = front::Seen::default();
+    loop {
+        let wait = match app.get_webview_window(OVERLAY) {
+            Some(window) => {
+                front::follow(&window, &mut seen);
+                200
+            }
+            None => 1000,
+        };
+        std::thread::sleep(Duration::from_millis(wait));
+    }
+}
+
+/// Only asks Windows which window is in front and which program owns it; the game is never opened.
+#[cfg(windows)]
+mod front {
+    use tauri::WebviewWindow;
+    use winapi::um::handleapi::{CloseHandle, INVALID_HANDLE_VALUE};
+    use winapi::um::tlhelp32::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use winapi::um::winuser::{
+        GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE,
+    };
+
+    /// The last program found in front, so the process list is only read when that changes.
+    #[derive(Default)]
+    pub struct Seen(Option<(u32, bool)>);
+
+    fn is_game(pid: u32) -> bool {
+        // SAFETY: the snapshot handle is checked and closed; `entry` is a properly sized PROCESSENTRY32W.
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE {
+                return false;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snap, &mut entry);
+            let mut found = false;
+            while more != 0 {
+                if entry.th32ProcessID == pid {
+                    let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+                    found = String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("RocketLeague.exe");
+                    break;
+                }
+                more = Process32NextW(snap, &mut entry);
+            }
+            CloseHandle(snap);
+            found
+        }
+    }
+
+    pub fn follow(window: &WebviewWindow, seen: &mut Seen) {
+        let Ok(handle) = window.hwnd() else { return };
+        let hwnd = handle.0 as winapi::shared::windef::HWND;
+        let mut pid = 0u32;
+        // SAFETY: plain queries; a null foreground window leaves `pid` at 0.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+        let game = match seen.0 {
+            Some((last, game)) if last == pid => game,
+            _ => {
+                let game = pid != 0 && is_game(pid);
+                seen.0 = Some((pid, game));
+                game
+            }
+        };
+        // SAFETY: `hwnd` is the live overlay window; none of these calls moves the focus.
+        unsafe {
+            if game != (IsWindowVisible(hwnd) != 0) {
+                ShowWindow(hwnd, if game { SW_SHOWNOACTIVATE } else { SW_HIDE });
+                if game {
+                    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod front {
+    #[derive(Default)]
+    pub struct Seen;
+    pub fn follow(_window: &tauri::WebviewWindow, _seen: &mut Seen) {}
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────

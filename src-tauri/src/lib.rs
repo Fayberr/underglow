@@ -996,6 +996,8 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || pad::watch(handle));
             let handle = app.handle().clone();
+            std::thread::spawn(move || match_stats::watch_focus(handle));
+            let handle = app.handle().clone();
             std::thread::spawn(move || discord_status::watch(handle));
             Ok(())
         })

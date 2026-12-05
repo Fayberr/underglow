@@ -237,7 +237,7 @@ export function StatsPage() {
             onChange={(v) => void save({ overlay: v })}
             disabled={!s.matchStats}
             title="Show session over the game"
-            detail="A small box with wins, losses and your goals while Rocket League runs. Clicks go through it. It shows when the game runs in borderless or windowed mode."
+            detail="A small box with wins, losses and your goals while Rocket League runs. Clicks go through it. It shows only while Rocket League is in front, in borderless or windowed mode."
           />
           <Toggle
             checked={s.inputOverlay}
