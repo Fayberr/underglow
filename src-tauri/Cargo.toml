@@ -1,6 +1,6 @@
 [package]
 name = "underglow"
-version = "0.2.7"
+version = "0.2.8"
 description = "Underglow: Rocket League customizer"
 authors = ["Fabian"]
 edition = "2021"
