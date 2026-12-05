@@ -204,56 +204,100 @@ pub fn decode_dxt5(width: u32, height: u32, data: &[u8]) -> Option<RgbaImage> {
 }
 
 #[inline]
-fn encode_dxt1_color_block(block: &[[u8; 4]; 16], min_rgb: [u8; 3], max_rgb: [u8; 3]) -> [u8; 8] {
-    let mut out = [0u8; 8];
-    let mut c0 = rgb8_to_rgb565(max_rgb[0], max_rgb[1], max_rgb[2]);
-    let mut c1 = rgb8_to_rgb565(min_rgb[0], min_rgb[1], min_rgb[2]);
+/// The 4 colours of a block in four-colour mode and, for each pixel, the nearest one. Returns the squared error.
+fn dxt1_fit(block: &[[u8; 4]; 16], c0: u16, c1: u16) -> (u32, i64) {
+    let (a, b) = (rgb565_to_rgb8(c0), rgb565_to_rgb8(c1));
+    let mix = |wa: u16, wb: u16| [0, 1, 2].map(|i| ((wa * a[i] as u16 + wb * b[i] as u16) / 3) as u8);
+    let pal = [a, b, mix(2, 1), mix(1, 2)];
+    let (mut bits, mut error) = (0u32, 0i64);
+    for (i, p) in block.iter().enumerate() {
+        let (mut best, mut dist) = (0u32, i32::MAX);
+        for (n, c) in pal.iter().enumerate() {
+            let d = (0..3).map(|k| (p[k] as i32 - c[k] as i32).pow(2)).sum();
+            if d < dist {
+                (best, dist) = (n as u32, d);
+            }
+        }
+        bits |= best << (i * 2);
+        error += dist as i64;
+    }
+    (bits, error)
+}
+
+/// Endpoints ordered for four-colour mode.
+fn dxt1_ends(a: [f32; 3], b: [f32; 3]) -> (u16, u16) {
+    let q = |c: [f32; 3]| rgb8_to_rgb565(c[0].round().clamp(0.0, 255.0) as u8, c[1].round().clamp(0.0, 255.0) as u8, c[2].round().clamp(0.0, 255.0) as u8);
+    let (mut c0, mut c1) = (q(a), q(b));
     if c0 < c1 {
         std::mem::swap(&mut c0, &mut c1);
     } else if c0 == c1 {
         if c0 < 0xFFFF {
             c0 += 1;
         } else {
-            c1 = c1.saturating_sub(1);
+            c1 -= 1;
         }
     }
-    out[0..2].copy_from_slice(&c0.to_le_bytes());
-    out[2..4].copy_from_slice(&c1.to_le_bytes());
+    (c0, c1)
+}
 
-    let rgb0 = rgb565_to_rgb8(c0);
-    let rgb1 = rgb565_to_rgb8(c1);
-    let pal = [
-        rgb0,
-        rgb1,
-        [
-            ((2 * rgb0[0] as u16 + rgb1[0] as u16) / 3) as u8,
-            ((2 * rgb0[1] as u16 + rgb1[1] as u16) / 3) as u8,
-            ((2 * rgb0[2] as u16 + rgb1[2] as u16) / 3) as u8,
-        ],
-        [
-            ((rgb0[0] as u16 + 2 * rgb1[0] as u16) / 3) as u8,
-            ((rgb0[1] as u16 + 2 * rgb1[1] as u16) / 3) as u8,
-            ((rgb0[2] as u16 + 2 * rgb1[2] as u16) / 3) as u8,
-        ],
-    ];
-    let mut c_bits = 0u32;
-    for i in 0..16 {
-        let p = block[i];
-        let mut best_idx = 0u32;
-        let mut best_dist = i32::MAX;
-        for (pi, pc) in pal.iter().enumerate() {
-            let dr = p[0] as i32 - pc[0] as i32;
-            let dg = p[1] as i32 - pc[1] as i32;
-            let db = p[2] as i32 - pc[2] as i32;
-            let d = dr * dr + dg * dg + db * db;
-            if d < best_dist {
-                best_dist = d;
-                best_idx = pi as u32;
+fn encode_dxt1_color_block(block: &[[u8; 4]; 16], min_rgb: [u8; 3], max_rgb: [u8; 3]) -> [u8; 8] {
+    let mean = [0, 1, 2].map(|k| block.iter().map(|p| p[k] as f32).sum::<f32>() / 16.0);
+    // The direction the colours spread along (a few steps of power iteration on the covariance).
+    let mut axis = [0, 1, 2].map(|k| (max_rgb[k] as f32 - min_rgb[k] as f32).max(1.0));
+    for _ in 0..4 {
+        let mut next = [0.0f32; 3];
+        for p in block {
+            let d = [0, 1, 2].map(|k| p[k] as f32 - mean[k]);
+            let t = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+            for k in 0..3 {
+                next[k] += d[k] * t;
             }
         }
-        c_bits |= best_idx << (i * 2);
+        let len = (next[0] * next[0] + next[1] * next[1] + next[2] * next[2]).sqrt();
+        if len < 1e-3 {
+            break;
+        }
+        axis = next.map(|v| v / len);
     }
-    out[4..8].copy_from_slice(&c_bits.to_le_bytes());
+    let len2 = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).max(1e-6);
+    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+    for p in block {
+        let t = (0..3).map(|k| (p[k] as f32 - mean[k]) * axis[k]).sum::<f32>() / len2;
+        lo = lo.min(t);
+        hi = hi.max(t);
+    }
+    let end = |t: f32| [0, 1, 2].map(|k| mean[k] + axis[k] * t);
+    let (mut c0, mut c1) = dxt1_ends(end(hi), end(lo));
+    let (mut bits, mut error) = dxt1_fit(block, c0, c1);
+
+    // Best endpoints for that choice of pixels (least squares), kept only if they really are better.
+    let (mut aa, mut ab, mut bb, mut ax, mut bx) = (0.0f32, 0.0f32, 0.0f32, [0.0f32; 3], [0.0f32; 3]);
+    for (i, p) in block.iter().enumerate() {
+        let w = [1.0f32, 0.0, 2.0 / 3.0, 1.0 / 3.0][((bits >> (i * 2)) & 3) as usize];
+        aa += w * w;
+        ab += w * (1.0 - w);
+        bb += (1.0 - w) * (1.0 - w);
+        for k in 0..3 {
+            ax[k] += w * p[k] as f32;
+            bx[k] += (1.0 - w) * p[k] as f32;
+        }
+    }
+    let det = aa * bb - ab * ab;
+    if det.abs() > 1e-4 {
+        let a = [0, 1, 2].map(|k| (ax[k] * bb - bx[k] * ab) / det);
+        let b = [0, 1, 2].map(|k| (bx[k] * aa - ax[k] * ab) / det);
+        let (n0, n1) = dxt1_ends(a, b);
+        let (nbits, nerror) = dxt1_fit(block, n0, n1);
+        if nerror < error {
+            (c0, c1, bits, error) = (n0, n1, nbits, nerror);
+        }
+    }
+    let _ = error;
+
+    let mut out = [0u8; 8];
+    out[0..2].copy_from_slice(&c0.to_le_bytes());
+    out[2..4].copy_from_slice(&c1.to_le_bytes());
+    out[4..8].copy_from_slice(&bits.to_le_bytes());
     out
 }
 
@@ -288,14 +332,12 @@ pub fn encode_dxt1(img: &RgbaImage) -> Vec<u8> {
     let bw = ((img.width() + 3) / 4) as usize;
     let bh = ((img.height() + 3) / 4) as usize;
     let mut out = vec![0u8; bw * bh * 8];
-    for by in 0..bh {
+    out.par_chunks_mut(bw.max(1) * 8).enumerate().for_each(|(by, row)| {
         for bx in 0..bw {
             let (block, min_rgb, max_rgb, _, _) = sample_block_4x4(img, bx, by);
-            let off = (by * bw + bx) * 8;
-            let enc = encode_dxt1_color_block(&block, min_rgb, max_rgb);
-            out[off..off + 8].copy_from_slice(&enc);
+            row[bx * 8..bx * 8 + 8].copy_from_slice(&encode_dxt1_color_block(&block, min_rgb, max_rgb));
         }
-    }
+    });
     out
 }
 
@@ -1228,5 +1270,19 @@ mod tests {
         assert_eq!(p.dimensions(), (8, 8));
         let comp = composite_icon_with_paint(&p, None, 4);
         assert_eq!(comp.dimensions(), (16, 16));
+    }
+}
+
+#[cfg(test)]
+mod dxt_tests {
+    use super::*;
+
+    #[test]
+    fn gradients_survive_compression() {
+        // A colour gradient whose channels move against each other, the case a plain min/max box gets wrong.
+        let src = RgbaImage::from_fn(64, 64, |x, y| image::Rgba([(x * 4) as u8, 255 - (x * 4) as u8, (y * 2) as u8, 255]));
+        let back = decode_dxt1(64, 64, &encode_dxt1(&src)).unwrap();
+        let error: f64 = src.pixels().zip(back.pixels()).map(|(a, b)| (0..3).map(|k| (f64::from(a[k]) - f64::from(b[k])).powi(2)).sum::<f64>()).sum::<f64>() / (64.0 * 64.0 * 3.0);
+        assert!(error < 20.0, "mean squared error {error}");
     }
 }

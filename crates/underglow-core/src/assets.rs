@@ -21,12 +21,19 @@ fn valid_id(id: &str) -> bool {
 
 /// Decodes any common image format, normalizes it to PNG and stores it. Returns the asset id.
 pub fn import_bytes_into(dir: &Path, bytes: &[u8]) -> Result<String, String> {
+    import_sized(dir, bytes, MAX_SIDE)
+}
+
+/// Skies wrap the whole arena, so they keep up to this many pixels across.
+pub const SKY_SIDE: u32 = 4096;
+
+fn import_sized(dir: &Path, bytes: &[u8], max_side: u32) -> Result<String, String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("Not a readable image: {e}"))?;
     let mut rgba = img.to_rgba8();
-    if rgba.width() > MAX_SIDE || rgba.height() > MAX_SIDE {
+    if rgba.width() > max_side || rgba.height() > max_side {
         let dyn_img = image::DynamicImage::ImageRgba8(rgba);
         rgba = dyn_img
-            .resize(MAX_SIDE, MAX_SIDE, image::imageops::FilterType::Lanczos3)
+            .resize(max_side, max_side, image::imageops::FilterType::Lanczos3)
             .to_rgba8();
     }
     let png = encode_png(&rgba)?;
@@ -40,6 +47,14 @@ pub fn import_bytes_into(dir: &Path, bytes: &[u8]) -> Result<String, String> {
 
 pub fn import_bytes(bytes: &[u8]) -> Result<String, String> {
     import_bytes_into(&crate::paths::assets_dir(), bytes)
+}
+
+pub fn import_sky_bytes(bytes: &[u8]) -> Result<String, String> {
+    import_sized(&crate::paths::assets_dir(), bytes, SKY_SIDE)
+}
+
+pub fn store_sky(img: &RgbaImage) -> Result<String, String> {
+    import_sky_bytes(&encode_png(img)?)
 }
 
 pub fn store_image(img: &RgbaImage) -> Result<String, String> {

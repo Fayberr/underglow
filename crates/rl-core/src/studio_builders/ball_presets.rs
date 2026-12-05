@@ -66,7 +66,7 @@ pub fn load_pristine_vanilla_ball_1024(cooked_dir: &Path) -> Option<RgbaImage> {
     Some(im)
 }
 
-pub(super) fn ball_preset_palette(name: &str) -> ([f32; 3], [f32; 3], [f32; 3]) {
+pub fn ball_preset_palette(name: &str) -> ([f32; 3], [f32; 3], [f32; 3]) {
     // (big hex panels, trim around the hubs and straps, lights). Panels stay bright enough to be seen in any arena.
     match name {
         "OLED Stealth" => ([58.0, 62.0, 72.0], [16.0, 17.0, 21.0], [235.0, 244.0, 255.0]),
@@ -82,6 +82,14 @@ pub(super) fn ball_preset_palette(name: &str) -> ([f32; 3], [f32; 3], [f32; 3]) 
 
 /// The ball's region mask (`Ball_Default00_RGB`): red marks the lights, alpha the big hex panels.
 pub fn load_pristine_ball_mask(cooked_dir: &Path, size: u32) -> Option<RgbaImage> {
+    static CACHE: std::sync::Mutex<Option<(PathBuf, RgbaImage)>> = std::sync::Mutex::new(None);
+    if let Ok(g) = CACHE.lock() {
+        if let Some((dir, im)) = g.as_ref() {
+            if dir == cooked_dir && im.width() == size {
+                return Some(im.clone());
+            }
+        }
+    }
     let soc_path = cooked_dir.join("GameInfo_Soccar_SF.upk");
     let src = [vault_backup_path(&soc_path), bak_path_for(&soc_path), soc_path.clone()].into_iter().find(|p| p.is_file())?;
     let (upk, _) = unpack_upk_from_disk(&src).ok()?;
@@ -90,7 +98,11 @@ pub fn load_pristine_ball_mask(cooked_dir: &Path, size: u32) -> Option<RgbaImage
             && upk.full_export_path(e.index).eq_ignore_ascii_case("Ball_Default_Textures.Textures.Ball_Default00_RGB")
     })?;
     let raw = decode_texture2d_export(&upk, idx, Some(cooked_dir))?;
-    Some(if raw.dimensions() == (size, size) { raw } else { imageops::resize(&raw, size, size, FilterType::Triangle) })
+    let mask = if raw.dimensions() == (size, size) { raw } else { imageops::resize(&raw, size, size, FilterType::Triangle) };
+    if let Ok(mut g) = CACHE.lock() {
+        *g = Some((cooked_dir.to_path_buf(), mask.clone()));
+    }
+    Some(mask)
 }
 
 fn soft(v: f32, a: f32, b: f32) -> f32 {
@@ -101,7 +113,19 @@ fn soft(v: f32, a: f32, b: f32) -> f32 {
 /// Repaints the real ball: each region gets its colour, and the game's own shading (hex mesh, bevels, rivets)
 /// is kept as brightness around that region's average.
 pub fn paint_ball(vanilla: &RgbaImage, mask: Option<&RgbaImage>, name: &str) -> RgbaImage {
-    let (shell, trim, led) = ball_preset_palette(name);
+    paint_ball_colours(vanilla, mask, ball_preset_palette(name))
+}
+
+/// A ball in the player's own colours (panels, trim, lights). Needs the game files.
+pub fn generate_ball_in_colours(cooked_dir: &Path, colours: [[u8; 3]; 3]) -> Option<RgbaImage> {
+    let vanilla = load_pristine_vanilla_ball_1024(cooked_dir)?;
+    let mask = load_pristine_ball_mask(cooked_dir, vanilla.width());
+    let f = |c: [u8; 3]| c.map(f32::from);
+    Some(paint_ball_colours(&vanilla, mask.as_ref(), (f(colours[0]), f(colours[1]), f(colours[2]))))
+}
+
+fn paint_ball_colours(vanilla: &RgbaImage, mask: Option<&RgbaImage>, palette: ([f32; 3], [f32; 3], [f32; 3])) -> RgbaImage {
+    let (shell, trim, led) = palette;
     let lum = |p: [u8; 4]| (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
     let weights = |x: u32, y: u32, p: [u8; 4]| -> (f32, f32) {
         match mask {

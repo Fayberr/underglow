@@ -83,7 +83,7 @@ export function SkiesPage() {
                 disabled={!!working}
                 onClick={() => {
                   setLook(null);
-                  void importImage("Choose a 360 degree picture");
+                  void importImage("Choose a 360 degree picture", true);
                 }}
               >
                 <ImagePlus size={15} />

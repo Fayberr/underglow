@@ -39,9 +39,13 @@ export interface DecalOp {
   coverGlass: boolean;
 }
 
+export type Rgb = [number, number, number];
+
 export interface BallOp {
   image: string;
   allModes: boolean;
+  /** Panels, trim and lights, when made with the colour pickers. */
+  colors?: [Rgb, Rgb, Rgb];
 }
 
 export interface PictureOp {
@@ -395,7 +399,9 @@ export const api = {
   graphicsInfo: () => call<Graphics>("graphics_info"),
   graphicsSet: (preset: string | null, lock: boolean) => call<string>("graphics_set", { preset, lock }),
   colorParts: (itemId: number) => call<ColorParts | null>("color_parts", { itemId }),
-  importImage: (path: string) => call<string>("import_image", { path }),
+  importImage: (path: string, sky = false) => call<string>("import_image", { path, sky }),
+  ballPalette: (name: string) => call<[Rgb, Rgb, Rgb]>("ball_palette", { name }),
+  ballColorImage: (colors: [Rgb, Rgb, Rgb]) => call<string>("ball_color_image", { colors }),
   ballLookImage: (name: string) => call<string>("ball_look_image", { name }),
   decalTemplate: (car: string) => call<string>("decal_template", { car }),
   ballTemplate: () => call<string>("ball_template"),

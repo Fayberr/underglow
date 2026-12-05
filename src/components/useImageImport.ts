@@ -19,13 +19,13 @@ export function useImageImport(onImage: (id: string) => void) {
     }
   }
 
-  async function importImage(title: string) {
+  async function importImage(title: string, sky = false) {
     const path = await pickFile(title, [IMAGE_FILTER]);
     if (!path) {
       if (!inTauri) toast("info", "Images open in the desktop app");
       return;
     }
-    await run("Reading the image", () => api.importImage(path), "That image could not be used");
+    await run("Reading the image", () => api.importImage(path, sky), "That image could not be used");
   }
 
   return { working, run, importImage };

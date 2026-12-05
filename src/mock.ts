@@ -183,6 +183,10 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
           name: n, short_desc: "A course map for practicing car control.", download_url: "x", thumb_url: null, downloads: 12000 * (i + 1), likes: 400 * (i + 2), source: i % 2 ? "Lethamyr" : "BakkesPlugins", direct_download: true,
         })),
       );
+    case "ball_palette":
+      return r([[238, 240, 244], [38, 42, 50], [255, 168, 28]]);
+    case "ball_color_image":
+      return r("preview-image");
     default:
       return r(undefined);
   }

@@ -99,6 +99,9 @@ pub struct BallOp {
     /// Also apply to Heatseeker, Rumble and other mode balls.
     #[serde(default)]
     pub all_modes: bool,
+    /// Panels, trim and lights, when the ball was made with the colour pickers (kept so they can be edited).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<[[u8; 3]; 3]>,
 }
 
 /// Your own picture on an item you own: a player banner, an avatar border or an antenna flag.
@@ -605,7 +608,7 @@ mod tests {
         let mut s = Setup::default();
         s.put_decal(DecalOp { decal_id: 1, image: "a".into(), finish: None, cover_glass: false });
         s.put_decal(DecalOp { decal_id: 2, image: "a".into(), finish: None, cover_glass: false });
-        s.ball = Some(BallOp { image: "b".into(), all_modes: true });
+        s.ball = Some(BallOp { image: "b".into(), all_modes: true, colors: None });
         assert_eq!(s.asset_ids(), vec!["a".to_string(), "b".to_string()]);
         assert_eq!(s.game_change_count(), 3);
     }

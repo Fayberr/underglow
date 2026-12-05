@@ -26,7 +26,7 @@ use underglow_core::presets;
 use underglow_core::rl_swapper::icon_system::IconCacheManager;
 use underglow_core::rl_swapper::mesh_3d::{load_car_body_mesh, DecalPaintFinish};
 use underglow_core::rl_swapper::studio_builders::{
-    generate_builtin_ball_look_for_cooked, generate_procedural_sky, list_sky_arenas, render_boost_meter_preview, BoostLook, HudStudioConfig, BUILTIN_BALL_LOOKS,
+    ball_preset_palette, generate_ball_in_colours, generate_builtin_ball_look_for_cooked, generate_procedural_sky, list_sky_arenas, render_boost_meter_preview, BoostLook, HudStudioConfig, BUILTIN_BALL_LOOKS,
     SKY_PRESETS,
 };
 use underglow_core::rl_swapper::templates::{generate_ball_template, generate_decal_template_for_car};
@@ -422,10 +422,14 @@ async fn graphics_set(app: AppHandle, preset: Option<String>, lock: bool) -> Res
 }
 
 #[tauri::command]
-async fn import_image(app: AppHandle, path: String) -> Result<String, String> {
+async fn import_image(app: AppHandle, path: String, sky: Option<bool>) -> Result<String, String> {
     blocking(app, move |_, _| {
         let bytes = std::fs::read(&path).map_err(|e| format!("Could not read the image: {e}"))?;
-        assets::import_bytes(&bytes)
+        if sky == Some(true) {
+            assets::import_sky_bytes(&bytes)
+        } else {
+            assets::import_bytes(&bytes)
+        }
     })
     .await
 }
@@ -435,6 +439,23 @@ async fn ball_look_image(app: AppHandle, name: String) -> Result<String, String>
     blocking(app, move |_, st| {
         let cooked = st.install().map(|i| i.cooked);
         assets::store_image(&generate_builtin_ball_look_for_cooked(&name, cooked.as_deref()))
+    })
+    .await
+}
+
+/// Panels, trim and lights of a ready-made ball look, as the starting point for the colour pickers.
+#[tauri::command]
+fn ball_palette(name: String) -> [[u8; 3]; 3] {
+    let (a, b, c) = ball_preset_palette(&name);
+    [a, b, c].map(|x| x.map(|v| v.round().clamp(0.0, 255.0) as u8))
+}
+
+#[tauri::command]
+async fn ball_color_image(app: AppHandle, colors: [[u8; 3]; 3]) -> Result<String, String> {
+    blocking(app, move |_, st| {
+        let install = need_install(st)?;
+        let img = generate_ball_in_colours(&install.cooked, colors).ok_or("The ball was not found in the game files")?;
+        assets::store_image(&img)
     })
     .await
 }
@@ -497,7 +518,7 @@ async fn sky_arenas(app: AppHandle) -> Result<Vec<Arena>, String> {
 
 #[tauri::command]
 async fn sky_look_image(app: AppHandle, name: String) -> Result<String, String> {
-    blocking(app, move |_, _| assets::store_image(&generate_procedural_sky(&name, 2048, 1024))).await
+    blocking(app, move |_, _| assets::store_sky(&generate_procedural_sky(&name, 4096, 2048))).await
 }
 
 /// A picture inside the avatar border it will go into, drawn from the game's own border art.
@@ -1045,6 +1066,8 @@ pub fn run() {
             ball_look_image,
             decal_template,
             boost_preview,
+            ball_palette,
+            ball_color_image,
             ball_template,
             sky_arenas,
             sky_look_image,

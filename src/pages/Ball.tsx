@@ -1,12 +1,24 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, ImagePlus, Trash2, Wand2 } from "lucide-react";
-import { api, inTauri, ug } from "../api";
+import { api, inTauri, ug, type Rgb } from "../api";
 import { BallPreview } from "../components/lazy3d";
 import { Toggle } from "../components/ui";
 import { IMAGE_FILTER, pickFile, saveFile } from "../files";
+import { hexRgb, rgbHex } from "../lib";
 import { useApp } from "../store";
 
 const GLOW = "#8fd3ff";
+
+const PARTS: { label: string; detail: string }[] = [
+  { label: "Panels", detail: "The big honeycomb areas" },
+  { label: "Trim", detail: "The straps and frames" },
+  { label: "Lights", detail: "The glowing centers" },
+];
+const START: [Rgb, Rgb, Rgb] = [
+  [238, 240, 244],
+  [38, 42, 50],
+  [255, 168, 28],
+];
 
 export function BallPage() {
   const { setup, updateSetup, editor, toast, playButtons } = useApp();
@@ -15,7 +27,43 @@ export function BallPage() {
   const [look, setLook] = useState<string | null>(null);
   const [allModes, setAllModes] = useState(current?.allModes ?? true);
   const [working, setWorking] = useState<string | null>(null);
+  /** Set while the ball on screen was made from the color pickers. */
+  const [colors, setColors] = useState<[Rgb, Rgb, Rgb] | null>(current?.colors ?? null);
   const changed = !current || current.image !== image || current.allModes !== allModes;
+
+  // Paint the ball once the pickers rest; dragging one would otherwise make dozens of pictures.
+  const picked = useRef(false);
+  const key = JSON.stringify(colors);
+  useEffect(() => {
+    if (!picked.current) return;
+    let gone = false;
+    const t = setTimeout(() => {
+      api.ballColorImage(JSON.parse(key) as [Rgb, Rgb, Rgb]).then(
+        (id) => !gone && setImage(id),
+        (e: Error) => !gone && toast("bad", "Could not paint the ball", e.message),
+      );
+    }, 300);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [key, toast]);
+
+  function setPart(i: number, c: Rgb) {
+    picked.current = true;
+    setLook(null);
+    setColors((old) => {
+      const next = [...(old ?? START)] as [Rgb, Rgb, Rgb];
+      next[i] = c;
+      return next;
+    });
+  }
+
+  /** A picture from elsewhere replaces what the pickers made. */
+  function leaveColors() {
+    picked.current = false;
+    setColors(null);
+  }
 
   async function run(label: string, f: () => Promise<string>, fail: string) {
     setWorking(label);
@@ -35,6 +83,7 @@ export function BallPage() {
       return;
     }
     setLook(null);
+    leaveColors();
     await run("Reading the image", () => api.importImage(path), "That image could not be used");
   }
 
@@ -73,6 +122,9 @@ export function BallPage() {
                   disabled={!!working}
                   onClick={() => {
                     setLook(name);
+                    picked.current = false;
+                    // The pickers start from the look that was chosen.
+                    void api.ballPalette(name).then(setColors, () => undefined);
                     void run(`Making ${name}`, () => api.ballLookImage(name), "Could not make that look");
                   }}
                 >
@@ -80,6 +132,24 @@ export function BallPage() {
                   {name}
                 </button>
               ))}
+            </div>
+          </div>
+          <div className="section" style={{ marginTop: 26 }}>
+            <h2 className="section-title">Your own colors</h2>
+            <div className="ball-colors">
+              {PARTS.map((part, i) => {
+                const c = (colors ?? START)[i];
+                return (
+                  <label key={part.label} className="row">
+                    <span className="grow">
+                      <b>{part.label}</b>
+                      <span className="small">{part.detail}</span>
+                    </span>
+                    <span className="small num">{rgbHex(c).toUpperCase()}</span>
+                    <input type="color" className="color-input" value={rgbHex(c)} onChange={(e) => setPart(i, hexRgb(e.target.value))} />
+                  </label>
+                );
+              })}
             </div>
           </div>
           <div className="section" style={{ marginTop: 26 }}>
@@ -97,6 +167,7 @@ export function BallPage() {
                 disabled={!!working}
                 onClick={() => {
                   setLook(null);
+                  leaveColors();
                   void run("Making the template", () => api.ballTemplate(), "Could not make the template");
                 }}
               >
@@ -125,7 +196,7 @@ export function BallPage() {
             className="btn primary grow"
             disabled={!image || !changed}
             onClick={() => {
-              updateSetup((s) => ({ ...s, ball: { image: image!, allModes } }));
+              updateSetup((s) => ({ ...s, ball: { image: image!, allModes, ...(colors ? { colors } : {}) } }));
               toast("ok", current ? "Ball updated" : "Ball added", `You will see it after ${playButtons}.`);
             }}
           >
@@ -140,6 +211,7 @@ export function BallPage() {
                 updateSetup((s) => ({ ...s, ball: null }));
                 setImage(null);
                 setLook(null);
+                leaveColors();
               }}
             >
               <Trash2 size={15} />

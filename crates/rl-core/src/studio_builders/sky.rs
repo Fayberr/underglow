@@ -48,6 +48,9 @@ pub const KNOWN_SKY_ARENAS: &[(&str, &str)] = &[
     ("TrainStation_Dawn_P.upk", "Urban Central (Dawn)"),
 ];
 
+/// Size of the sky written into an arena. It wraps the whole sky, so anything smaller looks blocky in game.
+pub const SKY_TEXTURE: (u32, u32) = (4096, 2048);
+
 pub const SKY_PRESETS: [&str; 5] = [
     "Deep Space Starfield",
     "Aurora Borealis",
@@ -132,13 +135,22 @@ fn stars(d: V3, cells: f32, share: f32, size: f32, seed: u32) -> V3 {
             for dz in -1..=1 {
                 let c = [base[0] + dx, base[1] + dy, base[2] + dz];
                 let h = |k| hash3(c[0], c[1], c[2], seed + k);
-                if h(0) > share {
+                // Only cells the sphere runs through count (below), so each needs a better chance of holding a star.
+                if h(0) > share * 2.2 {
                     continue;
                 }
                 let at = [c[0] as f32 + h(1), c[1] as f32 + h(2), c[2] as f32 + h(3)];
                 // Cells are in space, stars on the sphere: bring the point onto it.
                 let len = (at[0] * at[0] + at[1] * at[1] + at[2] * at[2]).sqrt().max(1e-3);
+                // A star moved far to reach the sphere would be missing from some of its pixels: cut off flat.
+                if (len - cells).abs() > 0.6 {
+                    continue;
+                }
                 let on = at.map(|a| a / len * cells);
+                // None right overhead, where one star would smear along the whole top edge of the picture.
+                if on[2] / cells > 0.9998 {
+                    continue;
+                }
                 let r2: f32 = (0..3).map(|i| (p[i] - on[i]).powi(2)).sum();
                 let bright = h(4).powi(4);
                 let core = (-r2 / (size * size * (0.5 + 2.0 * bright))).exp();
@@ -265,10 +277,23 @@ pub fn settle_zenith(img: &mut RgbaImage) {
         return;
     }
     // A picture made for a dome already has an even top row and is left as it is.
-    let top: Vec<[u8; 4]> = (0..w).map(|x| img.get_pixel(x, 0).0).collect();
+    // Compared in 32 broad stretches: stars and grain along the top are not what makes a pinwheel.
+    let blocks = w.min(32);
+    let top: Vec<[u8; 4]> = (0..blocks)
+        .map(|b| {
+            let (from, to) = (b * w / blocks, (b + 1) * w / blocks);
+            let mut sum = [0u32; 4];
+            for x in from..to {
+                for (s, v) in sum.iter_mut().zip(img.get_pixel(x, 0).0) {
+                    *s += u32::from(v);
+                }
+            }
+            sum.map(|s| (s / (to - from).max(1)) as u8)
+        })
+        .collect();
     let uneven = (0..3).any(|c| {
-        let mean = top.iter().map(|p| f32::from(p[c])).sum::<f32>() / w as f32;
-        top.iter().map(|p| (f32::from(p[c]) - mean).abs()).sum::<f32>() / w as f32 > 5.0
+        let mean = top.iter().map(|p| f32::from(p[c])).sum::<f32>() / top.len() as f32;
+        top.iter().map(|p| (f32::from(p[c]) - mean).abs()).sum::<f32>() / top.len() as f32 > 8.0
     });
     if !uneven {
         return;
@@ -536,6 +561,16 @@ pub fn inject_custom_sky_into_arena(
     }
 
     for tidx in &direct_tex_set {
+        let small = inspect_texture2d_meta(&upk, *tidx).is_some_and(|(sx, _, _, _)| sx < SKY_TEXTURE.0);
+        if small {
+            let exp = &upk.exports[*tidx];
+            let orig = &upk.file_bytes[exp.serial_offset..exp.serial_offset + exp.serial_size];
+            if let Ok((ser, _, _)) = build_single_mip_texture2d_serial_with_names(&upk, orig, &bright_sky, SKY_TEXTURE.0, SKY_TEXTURE.1, false, &mut added_names) {
+                replacements.push((*tidx, ser));
+                direct_tex_hits += 1;
+                continue;
+            }
+        }
         if patch_single_inline_mip_in_place(&upk, *tidx, &mut mod_bytes, &bright_sky).is_ok() {
             direct_tex_hits += 1;
         }
@@ -622,15 +657,15 @@ pub fn inject_custom_sky_into_arena(
             serial_bytes: pkg_serial,
         });
 
-        // Export 2: RLSwapper_Sky.Sky_D (Engine.Texture2D, single-mip 1024x512 inline)
+        // Export 2: RLSwapper_Sky.Sky_D (Engine.Texture2D, single mip, inline)
         let tex_exp = &upk.exports[tex_tmpl_idx];
         let tex_orig_ser = &upk.file_bytes[tex_exp.serial_offset..tex_exp.serial_offset + tex_exp.serial_size];
         let (sky_tex_ser, _, _) = build_single_mip_texture2d_serial_with_names(
             &upk,
             tex_orig_ser,
             &bright_sky,
-            1024,
-            512,
+            SKY_TEXTURE.0,
+            SKY_TEXTURE.1,
             false,
             &mut added_names,
         )?;

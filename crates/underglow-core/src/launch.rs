@@ -549,7 +549,7 @@ mod tests {
         };
         // A ball whose image does not exist: applying it reports a failure, which shows it was tried.
         let setup = Setup {
-            ball: Some(crate::setup::BallOp { image: "missing".into(), all_modes: false }),
+            ball: Some(crate::setup::BallOp { image: "missing".into(), all_modes: false, colors: None }),
             ..Default::default()
         };
         let run = |keep_changes| {
