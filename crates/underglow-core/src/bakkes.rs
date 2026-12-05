@@ -356,6 +356,15 @@ struct CatalogCache {
     plugins: Vec<OnlinePlugin>,
 }
 
+/// The saved catalog, however old, and whether it is due for a refresh. Shown at once while a fresh one loads.
+pub fn cached_catalog() -> Option<(Vec<OnlinePlugin>, bool)> {
+    let c = read_json::<CatalogCache>(&crate::paths::root().join("bakkesplugins-catalog.json"))?;
+    (!c.plugins.is_empty()).then(|| {
+        let stale = now_secs().saturating_sub(c.fetched) >= CATALOG_TTL_SECS;
+        (c.plugins, stale)
+    })
+}
+
 /// The full plugin catalog, cached for six hours.
 pub fn fetch_catalog(force: bool) -> Result<Vec<OnlinePlugin>, String> {
     let cache_file = crate::paths::root().join("bakkesplugins-catalog.json");
@@ -369,11 +378,32 @@ pub fn fetch_catalog(force: bool) -> Result<Vec<OnlinePlugin>, String> {
     let c = client()?;
     let first = get_text(&c, &format!("{SITE}/plugins?page=1"))?;
     let (mut all, pages) = parse_listing(&first);
-    for page in 2..=pages.min(60) {
-        match get_text(&c, &format!("{SITE}/plugins?page={page}")) {
-            Ok(html) => all.extend(parse_listing(&html).0),
-            Err(_) => break,
-        }
+    // The other pages a few at a time: one after another took several seconds.
+    let rest: Vec<usize> = (2..=pages.min(60)).collect();
+    let fetched: Vec<Vec<OnlinePlugin>> = std::thread::scope(|s| {
+        rest.chunks(rest.len().div_ceil(6).max(1))
+            .map(|chunk| {
+                let c = &c;
+                s.spawn(move || {
+                    let mut got = Vec::new();
+                    for page in chunk {
+                        match get_text(c, &format!("{SITE}/plugins?page={page}")) {
+                            Ok(html) => got.push((*page, parse_listing(&html).0)),
+                            Err(_) => break,
+                        }
+                    }
+                    got
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect::<std::collections::BTreeMap<usize, Vec<OnlinePlugin>>>()
+            .into_values()
+            .collect()
+    });
+    for cards in fetched {
+        all.extend(cards);
     }
     let mut seen = BTreeSet::new();
     all.retain(|p| seen.insert(p.id));

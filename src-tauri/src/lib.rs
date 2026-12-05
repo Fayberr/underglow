@@ -797,6 +797,17 @@ async fn plugins_online(app: AppHandle, force: bool) -> Result<Vec<bakkes::Onlin
     blocking(app, move |_, _| bakkes::fetch_catalog(force)).await
 }
 
+#[derive(Serialize)]
+struct CachedPlugins {
+    plugins: Vec<bakkes::OnlinePlugin>,
+    stale: bool,
+}
+
+#[tauri::command]
+async fn plugins_cached(app: AppHandle) -> Result<Option<CachedPlugins>, String> {
+    blocking(app, |_, _| Ok(bakkes::cached_catalog().map(|(plugins, stale)| CachedPlugins { plugins, stale }))).await
+}
+
 #[tauri::command]
 async fn plugin_install(app: AppHandle, id: u32) -> Result<Vec<String>, String> {
     blocking(app, move |_, st| locked(st, || bakkes::install_online_in(&bakkes_root()?, id))).await
@@ -1057,6 +1068,7 @@ pub fn run() {
             plugin_set_enabled,
             plugin_uninstall,
             plugins_online,
+            plugins_cached,
             plugin_install,
             plugin_install_zip,
             ac_list,

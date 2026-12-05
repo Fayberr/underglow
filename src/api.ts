@@ -427,6 +427,7 @@ export const api = {
   pluginSetEnabled: (name: string, on: boolean) => call<void>("plugin_set_enabled", { name, on }),
   pluginUninstall: (name: string) => call<void>("plugin_uninstall", { name }),
   pluginsOnline: (force: boolean) => call<OnlinePlugin[]>("plugins_online", { force }),
+  pluginsCached: () => call<{ plugins: OnlinePlugin[]; stale: boolean } | null>("plugins_cached"),
   pluginInstall: (id: number) => call<string[]>("plugin_install", { id }),
   pluginInstallZip: (path: string) => call<string[]>("plugin_install_zip", { path }),
   acList: () => call<AcPack[]>("ac_list"),

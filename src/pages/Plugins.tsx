@@ -29,11 +29,20 @@ export function PluginsPage() {
 
   const loadOnline = useCallback(async (force: boolean) => {
     setOnlineError(null);
-    if (force) setOnline(null);
+    // The saved list shows at once; a fresh one replaces it quietly when it is due.
+    let shown = false;
+    if (!force) {
+      const saved = await api.pluginsCached().catch(() => null);
+      if (saved) {
+        setOnline(saved.plugins);
+        shown = true;
+        if (!saved.stale) return;
+      }
+    }
     try {
-      setOnline(await api.pluginsOnline(force));
+      setOnline(await api.pluginsOnline(true));
     } catch (e) {
-      setOnlineError((e as Error).message);
+      if (!shown) setOnlineError((e as Error).message);
     }
   }, []);
 
