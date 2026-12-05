@@ -1008,6 +1008,7 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_game(handle));
             std::thread::spawn(hung_game::watch);
+            updates::front_after_update(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || match_stats::watch(handle));
             let handle = app.handle().clone();
