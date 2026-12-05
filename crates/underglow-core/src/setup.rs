@@ -16,7 +16,7 @@ use rl_swapper::custom_studio::{
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
-    inject_custom_sky_batch, inject_custom_sky_into_arena, inject_custom_splash_bmp, list_sky_arenas,
+    inject_custom_sky_batch, inject_custom_sky_into_arena, inject_custom_splash_bmp, hide_demolition_effect, list_sky_arenas,
     HudStudioConfig, RL_FLAG_ASPECT,
 };
 use rl_swapper::upk_engine::{
@@ -180,6 +180,9 @@ pub struct Setup {
     /// AlphaConsole packs to keep enabled. `None` leaves packs as they are.
     #[serde(default)]
     pub ac_packs: Option<Vec<String>>,
+    /// No fire and smoke where a car is demolished.
+    #[serde(default)]
+    pub hide_demolitions: bool,
 }
 
 fn version() -> u32 {
@@ -219,6 +222,7 @@ impl Setup {
             + self.skies.len()
             + usize::from(self.loading.is_some())
             + self.sounds.len()
+            + usize::from(self.hide_demolitions)
     }
     /// Every imported sound reference, like `images_mut`.
     pub fn sounds_mut(&mut self) -> impl Iterator<Item = &mut String> {
@@ -511,6 +515,11 @@ pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
     }
     if let Some(m) = &setup.map {
         let r = apply_map(install, journal, m);
+        step(r, &mut rep, &mut done);
+    }
+    // After the ball: both change the same mode packages, and this one builds on the file as it is.
+    if setup.hide_demolitions {
+        let r = run_op(install, journal, "Hide demolitions", || hide_demolition_effect(&install.cooked));
         step(r, &mut rep, &mut done);
     }
     rep

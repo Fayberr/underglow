@@ -37,6 +37,7 @@ mod sky;
 mod flags_loading;
 mod ball_presets;
 mod audio;
+mod effects;
 
 pub use decal_project::*;
 pub use hud::*;
@@ -44,6 +45,7 @@ pub use sky::*;
 pub use flags_loading::*;
 pub use ball_presets::*;
 pub use audio::*;
+pub use effects::*;
 
 #[cfg(test)]
 mod splash_tests {

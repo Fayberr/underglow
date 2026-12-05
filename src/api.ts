@@ -120,6 +120,8 @@ export interface Setup {
   map: MapOp | null;
   plugins: string[] | null;
   acPacks: string[] | null;
+  /** Older setups do not have it. */
+  hideDemolitions?: boolean;
 }
 
 export interface Settings {
