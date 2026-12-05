@@ -91,13 +91,12 @@ export function setupSummary(s: Setup): string {
   if (s.sounds.length) parts.push(plural(s.sounds.length, "sound"));
   if (s.map) parts.push("map");
   if (s.hideDemolitions) parts.push("no demolition explosions");
-  if (s.teamColors) parts.push("team colors");
   if (!parts.length) return "No changes yet";
   return parts.join(", ");
 }
 
 export const gameChangeCount = (s: Setup) =>
-  s.swaps.length + s.decals.length + s.pictures.length + s.skies.length + s.sounds.length + (s.ball ? 1 : 0) + (s.hud ? 1 : 0) + (s.loading ? 1 : 0) + (s.map ? 1 : 0) + (s.hideDemolitions ? 1 : 0) + (s.teamColors ? 1 : 0);
+  s.swaps.length + s.decals.length + s.pictures.length + s.skies.length + s.sounds.length + (s.ball ? 1 : 0) + (s.hud ? 1 : 0) + (s.loading ? 1 : 0) + (s.map ? 1 : 0) + (s.hideDemolitions ? 1 : 0);
 
 /** One entry per thing whose sound can change. */
 export const soundKey = ({ target }: { target: SoundTarget }) => (target.kind === "item" ? `i${target.itemId}` : `b${target.file}`);

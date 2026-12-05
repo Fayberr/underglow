@@ -729,37 +729,6 @@ fn watch_game(app: AppHandle) {
     }
 }
 
-/// Changed team colours sit in the game's code package, so that file goes back as soon as the game has been
-/// closed, whatever the "restore originals" setting says.
-fn watch_team_colours(app: AppHandle) {
-    // Underglow was closed while the game ran: put the file back now.
-    if setup::team_colours_applied() && !game::process_running("RocketLeague.exe") {
-        if let Some(install) = app.state::<AppState>().install() {
-            if setup::restore_team_colours(&install) {
-                paths::log("team colours: original code package put back at start");
-            }
-        }
-    }
-    let mut watch = AfterGame::default();
-    loop {
-        std::thread::sleep(std::time::Duration::from_secs(5));
-        if !setup::team_colours_applied() {
-            watch = AfterGame::default();
-            continue;
-        }
-        if !watch.look(game::process_running("RocketLeague.exe")) {
-            continue;
-        }
-        let st = app.state::<AppState>();
-        let Some(install) = st.install() else { continue };
-        let Ok(_guard) = st.game_lock.try_lock() else { continue };
-        if setup::restore_team_colours(&install) {
-            paths::log("team colours: the game closed, original code package put back");
-        }
-        watch = AfterGame::default();
-    }
-}
-
 #[derive(Clone, Serialize)]
 struct AutoRestored {
     ok: bool,
@@ -1071,8 +1040,6 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_game(handle));
             std::thread::spawn(hung_game::watch);
-            let handle = app.handle().clone();
-            std::thread::spawn(move || watch_team_colours(handle));
             updates::front_after_update(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || match_stats::watch(handle));

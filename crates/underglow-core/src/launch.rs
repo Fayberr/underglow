@@ -403,12 +403,7 @@ fn prepare_online<P: FnMut(usize, usize, &str)>(
     if !restored {
         out.message = "Some game files could not be restored, so the game was not started".into();
     } else if opts.keep_changes {
-        // The game's code package is never changed for online play, whatever else is kept.
-        let mut online = setup.clone();
-        if online.team_colors.take().is_some() {
-            out.notes.push("Team colors are left out online.".into());
-        }
-        apply_setup(install, journal, catalog, &online, progress, &mut out);
+        apply_setup(install, journal, catalog, setup, progress, &mut out);
     }
     Ok(out)
 }
