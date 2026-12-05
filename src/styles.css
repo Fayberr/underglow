@@ -691,3 +691,75 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .discord-id .link { word-break: normal; }
 .discord-id .input[aria-invalid="true"] { border-color: rgba(255, 122, 122, 0.45); }
 .bad-text { color: var(--bad); }
+
+/* ── Glass preview ─────────────────────────────────────────────────────────
+   Frosted surfaces over soft coloured light. Blur sits on the large surfaces only; the many small
+   tiles are translucent without their own blur, so long item grids stay smooth. */
+
+:root {
+  --panel: rgba(255, 255, 255, 0.045);
+  --raised: rgba(255, 255, 255, 0.085);
+  --raised-2: rgba(255, 255, 255, 0.13);
+  --line: rgba(255, 255, 255, 0.14);
+  --line-soft: rgba(255, 255, 255, 0.085);
+  --muted: #b4b4c0;
+  --faint: #83838f;
+  --frost: linear-gradient(165deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.025) 45%, rgba(255, 255, 255, 0.045));
+  --edge: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.04), 0 18px 44px -22px rgba(0, 0, 0, 0.75);
+}
+
+/* The light behind the glass: without something to see through, glass is just grey. */
+.app { isolation: isolate; background: #0a0a10; }
+.app::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(46% 52% at 8% 6%, rgba(74, 140, 255, 0.40), transparent 70%),
+    radial-gradient(40% 46% at 92% 10%, rgba(255, 61, 181, 0.28), transparent 70%),
+    radial-gradient(52% 55% at 74% 100%, rgba(162, 107, 255, 0.40), transparent 70%),
+    radial-gradient(40% 44% at 16% 96%, rgba(79, 224, 176, 0.24), transparent 70%),
+    radial-gradient(34% 38% at 46% 46%, color-mix(in srgb, var(--glow) 38%, transparent), transparent 72%);
+}
+
+.titlebar { background: rgba(14, 14, 22, 0.32); backdrop-filter: blur(24px) saturate(160%); border-bottom-color: rgba(255, 255, 255, 0.09); }
+.glass { background: var(--frost), rgba(22, 22, 34, 0.38); backdrop-filter: blur(30px) saturate(190%); border-color: rgba(255, 255, 255, 0.13); box-shadow: var(--edge); }
+
+.inspector {
+  margin: 10px 10px 10px 0;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 22px;
+  background: var(--frost), rgba(18, 18, 30, 0.30);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: var(--edge);
+}
+
+.panel, .stage, .look, .empty, .table .list-row, .panorama {
+  background-image: var(--frost);
+  border: 1px solid var(--line-soft);
+  box-shadow: var(--edge);
+}
+.panel { background-color: rgba(18, 18, 30, 0.34); backdrop-filter: blur(24px) saturate(170%); border-radius: 18px; }
+.look, .empty { background-color: rgba(18, 18, 30, 0.28); border-radius: 16px; }
+.table .list-row, .list-row { background-color: rgba(255, 255, 255, 0.03); border-radius: 14px; }
+.stage { background: radial-gradient(70% 55% at 50% 88%, color-mix(in srgb, var(--rc) 42%, transparent), transparent 70%), var(--frost), rgba(10, 10, 18, 0.30); border-radius: 18px; }
+
+.tile { background: var(--frost), rgba(20, 20, 32, 0.36); border: 1px solid var(--line-soft); border-radius: 14px; box-shadow: var(--edge); overflow: hidden; }
+.tile:hover { background: var(--frost), rgba(52, 52, 74, 0.42); border-color: var(--line); }
+.tile[aria-selected="true"] { background: var(--frost), color-mix(in srgb, var(--rc) 20%, rgba(24, 24, 38, 0.5)); }
+
+.btn { background: var(--frost), rgba(255, 255, 255, 0.025); border-color: var(--line-soft); border-radius: 11px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1); }
+.btn:hover { background: var(--frost), var(--raised); border-color: var(--line); }
+.btn.primary { background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(228, 228, 240, 0.86)); color: #0c0c0e; border-color: rgba(255, 255, 255, 0.7); }
+.btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+.btn.sm { border-radius: 9px; }
+
+.input, .segmented { background: rgba(8, 8, 16, 0.34); border-color: var(--line-soft); border-radius: 11px; box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35); }
+.segmented button[aria-pressed="true"] { background: var(--frost), var(--raised); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18); }
+.chip { background: var(--frost), rgba(255, 255, 255, 0.025); border-color: var(--line-soft); }
+.chip[aria-pressed="true"] { background: var(--frost), var(--raised-2); border-color: rgba(255, 255, 255, 0.28); }
+.rail-btn[aria-current="page"] { background: var(--frost), var(--raised); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px -10px rgba(0, 0, 0, 0.8); }
+.dialog { background: var(--frost), rgba(22, 22, 36, 0.58); }
+.scrim { background: rgba(6, 6, 12, 0.36); backdrop-filter: blur(6px); }
