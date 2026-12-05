@@ -5196,7 +5196,7 @@ dependencies = [
 
 [[package]]
 name = "underglow"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "image",
  "serde",
