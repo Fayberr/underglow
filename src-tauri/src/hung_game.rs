@@ -35,7 +35,7 @@ pub fn watch() {
 }
 
 #[cfg(windows)]
-mod os {
+pub(crate) mod os {
     use winapi::shared::minwindef::{BOOL, FALSE, LPARAM, TRUE};
     use winapi::shared::windef::HWND;
     use winapi::um::handleapi::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -108,7 +108,7 @@ mod os {
 }
 
 #[cfg(not(windows))]
-mod os {
+pub(crate) mod os {
     pub fn game_pid() -> Option<u32> {
         None
     }

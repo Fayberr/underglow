@@ -16,6 +16,9 @@ struct Conn {
     app_id: String,
     /// Ask for our own title. Switched off for this connection if Discord refuses it.
     titled: bool,
+    /// The process the status belongs to. Discord shows the status of the window in front, so this is the game's
+    /// process, not Underglow's: otherwise another app reporting the game (a clip recorder, say) always wins.
+    pid: u32,
     logged: bool,
 }
 
@@ -26,7 +29,7 @@ impl Conn {
         }
         (0..10).find_map(|i| {
             let pipe = std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")).ok()?;
-            let mut c = Self { pipe, nonce: 0, app_id: app_id.to_string(), titled: true, logged: false };
+            let mut c = Self { pipe, nonce: 0, app_id: app_id.to_string(), titled: true, logged: false, pid: std::process::id() };
             let (op, body) = c.send(&discord::handshake(app_id)).ok()?;
             if op == discord::OP_CLOSE {
                 paths::log(&format!("Discord closed the connection: {}", String::from_utf8_lossy(&body)));
@@ -54,7 +57,7 @@ impl Conn {
     fn set(&mut self, a: Option<&Activity>, started: u64) -> std::io::Result<()> {
         loop {
             self.nonce += 1;
-            let msg = discord::set_activity(std::process::id(), a, started, self.nonce, self.titled);
+            let msg = discord::set_activity(self.pid, a, started, self.nonce, self.titled);
             let (op, body) = self.send(&msg)?;
             if op == discord::OP_CLOSE {
                 return Err(std::io::Error::other("Discord closed the connection"));
@@ -109,13 +112,19 @@ pub fn watch(app: AppHandle) {
         }
         let (connected, live, session) = app.state::<Hub>().now_showing();
         let want = discord::activity(live.as_ref(), connected, &session);
-        if shown.as_ref() == Some(&want) && conn.is_some() {
+        let game_pid = crate::hung_game::os::game_pid().unwrap_or_else(std::process::id);
+        if shown.as_ref() == Some(&want) && conn.as_ref().is_some_and(|c| c.pid == game_pid) {
             continue;
         }
         if conn.is_none() {
             conn = id.as_deref().and_then(Conn::open);
         }
         let Some(c) = conn.as_mut() else { continue };
+        if c.pid != game_pid {
+            // The status moves from the old process to the game: clear it there first.
+            let _ = c.set(None, 0);
+            c.pid = game_pid;
+        }
         if c.set(Some(&want), started).is_ok() {
             shown = Some(want);
         } else {
