@@ -92,18 +92,6 @@ export function SkiesPage() {
               <span className="small">A 360 degree picture, twice as wide as it is tall, wraps around cleanly.</span>
             </div>
           </div>
-          <div className="section" style={{ marginTop: 26 }}>
-            <h2 className="section-title">In the arena</h2>
-            <Toggle
-              checked={setup.hideDemolitions ?? false}
-              onChange={(v) => {
-                updateSetup((s) => ({ ...s, hideDemolitions: v }));
-                toast("ok", v ? "Demolition explosions off" : "Demolition explosions back on", `You will see it after ${playButtons}.`);
-              }}
-              title="Hide demolition explosions"
-              detail="No fire and smoke where a car is demolished. The car still blows up and respawns as usual, so you can always tell what happened."
-            />
-          </div>
         </div>
       </section>
       <aside className="inspector" aria-label="Sky preview">

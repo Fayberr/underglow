@@ -588,6 +588,13 @@ button.plain { background: none; border: 0; padding: 0; text-align: left; cursor
 @media (max-height: 820px) {
   .rail-btn { padding: 5px 2px 4px; gap: 2px; }
 }
+/* The smallest window: every page and Settings still fit without scrolling the bar. */
+@media (max-height: 720px) {
+  .rail { padding: 6px 6px; gap: 1px; }
+  .rail-btn { padding: 3px 2px 2px; gap: 1px; font-size: 10.5px; }
+  .rail-btn svg { width: 17px; height: 17px; }
+  .rail-btn .badge { top: 1px; }
+}
 
 .bank-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
 .bank { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line-soft); color: var(--muted); text-align: left; cursor: pointer; }
