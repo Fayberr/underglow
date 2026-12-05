@@ -67,69 +67,105 @@ pub fn load_pristine_vanilla_ball_1024(cooked_dir: &Path) -> Option<RgbaImage> {
 }
 
 pub(super) fn ball_preset_palette(name: &str) -> ([f32; 3], [f32; 3], [f32; 3]) {
-    // Returns (main_hex_shell_rgb, outer_strap_panels_rgb, led_core_rgb)
+    // (big hex panels, trim around the hubs and straps, lights). Panels stay bright enough to be seen in any arena.
     match name {
-        "OLED Stealth" => ([16.0, 18.0, 22.0], [40.0, 44.0, 54.0], [244.0, 248.0, 255.0]),
-        "Cyber Mint" => ([18.0, 24.0, 28.0], [42.0, 56.0, 58.0], [0.0, 238.0, 130.0]),
-        "Solar Gold" => ([232.0, 182.0, 48.0], [26.0, 22.0, 18.0], [255.0, 226.0, 108.0]),
-        "Crimson Core" => ([22.0, 14.0, 18.0], [54.0, 24.0, 32.0], [255.0, 46.0, 76.0]),
-        "Hyper Violet" => ([22.0, 16.0, 34.0], [48.0, 32.0, 74.0], [188.0, 88.0, 255.0]),
-        "Glacier White" => ([238.0, 246.0, 254.0], [148.0, 174.0, 204.0], [56.0, 212.0, 255.0]),
-        // High-Contrast Pro (crisp bright panels + dark straps + vivid amber cores for maximum spin read)
-        _ => ([242.0, 245.0, 250.0], [24.0, 28.0, 36.0], [255.0, 186.0, 24.0]),
+        "OLED Stealth" => ([58.0, 62.0, 72.0], [16.0, 17.0, 21.0], [235.0, 244.0, 255.0]),
+        "Cyber Mint" => ([140.0, 232.0, 204.0], [22.0, 40.0, 42.0], [40.0, 255.0, 176.0]),
+        "Solar Gold" => ([242.0, 188.0, 64.0], [58.0, 40.0, 18.0], [255.0, 238.0, 160.0]),
+        "Crimson Core" => ([206.0, 38.0, 62.0], [40.0, 13.0, 20.0], [255.0, 120.0, 110.0]),
+        "Hyper Violet" => ([156.0, 96.0, 246.0], [34.0, 20.0, 58.0], [236.0, 184.0, 255.0]),
+        "Glacier White" => ([232.0, 242.0, 250.0], [112.0, 146.0, 184.0], [60.0, 210.0, 255.0]),
+        // High-Contrast Pro: white panels, charcoal trim, amber lights, easy to read the spin.
+        _ => ([238.0, 240.0, 244.0], [38.0, 42.0, 50.0], [255.0, 168.0, 28.0]),
     }
 }
 
-/// Generates a UV-aligned 1024x1024 Custom Match Ball preset by color-grading Rocket League's real
-/// vanilla `Ball_Default00_D` atlas (preserving every hex-mesh panel, strap bevel, and glowing core).
-/// Falls back cleanly to a procedural preview when `cooked_dir` is unavailable.
+/// The ball's region mask (`Ball_Default00_RGB`): red marks the lights, alpha the big hex panels.
+pub fn load_pristine_ball_mask(cooked_dir: &Path, size: u32) -> Option<RgbaImage> {
+    let soc_path = cooked_dir.join("GameInfo_Soccar_SF.upk");
+    let src = [vault_backup_path(&soc_path), bak_path_for(&soc_path), soc_path.clone()].into_iter().find(|p| p.is_file())?;
+    let (upk, _) = unpack_upk_from_disk(&src).ok()?;
+    let idx = upk.exports.iter().position(|e| {
+        upk.export_class_name(e) == "Texture2D"
+            && upk.full_export_path(e.index).eq_ignore_ascii_case("Ball_Default_Textures.Textures.Ball_Default00_RGB")
+    })?;
+    let raw = decode_texture2d_export(&upk, idx, Some(cooked_dir))?;
+    Some(if raw.dimensions() == (size, size) { raw } else { imageops::resize(&raw, size, size, FilterType::Triangle) })
+}
+
+fn soft(v: f32, a: f32, b: f32) -> f32 {
+    let t = ((v - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Repaints the real ball: each region gets its colour, and the game's own shading (hex mesh, bevels, rivets)
+/// is kept as brightness around that region's average.
+pub fn paint_ball(vanilla: &RgbaImage, mask: Option<&RgbaImage>, name: &str) -> RgbaImage {
+    let (shell, trim, led) = ball_preset_palette(name);
+    let lum = |p: [u8; 4]| (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
+    let weights = |x: u32, y: u32, p: [u8; 4]| -> (f32, f32) {
+        match mask {
+            Some(m) => {
+                let q = m.get_pixel(x, y).0;
+                (soft(q[0] as f32, 40.0, 150.0), soft(q[3] as f32, 60.0, 120.0))
+            }
+            // Without the mask: teal glow is light, the darker mid-grey is panel.
+            None => {
+                let teal = ((p[1] as f32 - p[0] as f32).min(p[2] as f32 - p[0] as f32) / 48.0).clamp(0.0, 1.0);
+                (soft(teal, 0.2, 0.5), 1.0 - soft(lum(p), 0.45, 0.56))
+            }
+        }
+    };
+    // Average brightness of panels and trim, so detail is measured against each one's own middle.
+    let (mut sum, mut n) = ([0f64; 2], [0f64; 2]);
+    for (x, y, p) in vanilla.enumerate_pixels() {
+        if p.0[0].max(p.0[1]).max(p.0[2]) <= 6 {
+            continue;
+        }
+        let (_, panel) = weights(x, y, p.0);
+        let l = lum(p.0) as f64;
+        sum[0] += l * panel as f64;
+        n[0] += panel as f64;
+        sum[1] += l * (1.0 - panel) as f64;
+        n[1] += (1.0 - panel) as f64;
+    }
+    let mid = [0, 1].map(|i| if n[i] > 0.0 { (sum[i] / n[i]) as f32 } else { 0.5 }.max(0.05));
+    let tone = |base: [f32; 3], k: f32, lift: f32| -> [f32; 3] {
+        // Darker than average darkens; lighter lifts towards white, so light colours keep their detail too.
+        base.map(|c| if k <= 1.0 { c * k } else { c + (255.0 - c) * ((k - 1.0) * lift).min(1.0) })
+    };
+    let mut out = vanilla.clone();
+    for (x, y, px) in out.enumerate_pixels_mut() {
+        let p = px.0;
+        if p[0].max(p[1]).max(p[2]) <= 6 {
+            px.0 = [0, 0, 0, 255];
+            continue;
+        }
+        let (light, panel) = weights(x, y, p);
+        let l = lum(p);
+        let detail = |m: f32| ((l / m).powf(1.15)).clamp(0.18, 1.9);
+        let a = tone(shell, detail(mid[0]), 0.7);
+        // Trim keeps its colour: its light parts only get highlights, or dark trim would wash out to grey.
+        let b = tone(trim, detail(mid[1]), 0.22);
+        let body: [f32; 3] = [0, 1, 2].map(|i| a[i] * panel + b[i] * (1.0 - panel));
+        // Lights glow: full colour with a white-hot middle where the original is brightest.
+        let hot = soft(l, 0.55, 0.85);
+        let glow = led.map(|c| c + (255.0 - c) * hot * 0.55);
+        let c: [f32; 3] = [0, 1, 2].map(|i| body[i] + (glow[i] - body[i]) * light);
+        px.0 = [c[0].clamp(0.0, 255.0) as u8, c[1].clamp(0.0, 255.0) as u8, c[2].clamp(0.0, 255.0) as u8, 255];
+    }
+    out
+}
+
+/// Generates a UV-aligned 1024x1024 ball look by repainting Rocket League's own ball texture.
+/// Falls back to a simple procedural picture when the game files are not there.
 pub fn generate_builtin_ball_look_for_cooked(name: &str, cooked_dir: Option<&Path>) -> RgbaImage {
     let (shell_rgb, strap_rgb, led_rgb) = ball_preset_palette(name);
-
-    if let Some(vanilla) = cooked_dir.and_then(load_pristine_vanilla_ball_1024) {
-        let mut out = vanilla;
-        for px in out.pixels_mut() {
-            let [r, g, b, _] = px.0;
-            let max_c = r.max(g).max(b);
-            if max_c <= 6 {
-                px.0 = [0, 0, 0, 255];
-                continue;
-            }
-            let rf = r as f32;
-            let gf = g as f32;
-            let bf = b as f32;
-            let lum = (0.299 * rf + 0.587 * gf + 0.114 * bf) / 255.0;
-
-            // Detect Rocket League's glowing teal/cyan LED cores inside the tri-hub and quad-hub
-            let chroma_teal = ((gf - rf).min(bf - rf) / 48.0).clamp(0.0, 1.0);
-            if chroma_teal > 0.25 {
-                let glow = (0.45 + lum * 0.85).clamp(0.35, 1.2);
-                let nr = (led_rgb[0] * glow).clamp(0.0, 255.0) as u8;
-                let ng = (led_rgb[1] * glow).clamp(0.0, 255.0) as u8;
-                let nb = (led_rgb[2] * glow).clamp(0.0, 255.0) as u8;
-                px.0 = [nr, ng, nb, 255];
-                continue;
-            }
-
-            // Smooth separation between light outer panels/straps (lum ~0.55..0.78) and
-            // dark hex-mesh shell + armor housings (lum ~0.12..0.46)
-            let strap_w = ((lum - 0.47) / 0.11).clamp(0.0, 1.0);
-            let target = [
-                shell_rgb[0] * (1.0 - strap_w) + strap_rgb[0] * strap_w,
-                shell_rgb[1] * (1.0 - strap_w) + strap_rgb[1] * strap_w,
-                shell_rgb[2] * (1.0 - strap_w) + strap_rgb[2] * strap_w,
-            ];
-            // Preserve fine hex-mesh, rivet, and panel-bevel contrast around each region's midtone
-            let ref_mid = 0.34 * (1.0 - strap_w) + 0.64 * strap_w;
-            let detail = ((lum / ref_mid.max(0.1)).powf(0.85)).clamp(0.32, 1.38);
-            px.0 = [
-                (target[0] * detail).clamp(0.0, 255.0) as u8,
-                (target[1] * detail).clamp(0.0, 255.0) as u8,
-                (target[2] * detail).clamp(0.0, 255.0) as u8,
-                255,
-            ];
+    if let Some(dir) = cooked_dir {
+        if let Some(vanilla) = load_pristine_vanilla_ball_1024(dir) {
+            let mask = load_pristine_ball_mask(dir, vanilla.width());
+            return paint_ball(&vanilla, mask.as_ref(), name);
         }
-        return out;
     }
 
     // Offline fallback (when CookedPCConsole is absent in unit tests)

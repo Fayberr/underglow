@@ -152,85 +152,145 @@ pub(super) fn pixel_snow_sparkle(x: u32, y: u32) -> f32 {
     }
 }
 
+fn smooth01(v: f32, a: f32, b: f32) -> f32 {
+    let t = ((v - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Soft round snow flakes, sparse, about two pixels across.
+fn snow_at(x: u32, y: u32) -> f32 {
+    let cell = 9u32;
+    let (cx, cy) = (x / cell, y / cell);
+    let mut best = 0.0f32;
+    for (gx, gy) in [(cx, cy), (cx + 1, cy), (cx, cy + 1), (cx + 1, cy + 1)] {
+        let (gx, gy) = (gx.saturating_sub(1), gy.saturating_sub(1));
+        let h = (gx.wrapping_mul(374_761_393) ^ gy.wrapping_mul(668_265_263)).wrapping_mul(1_274_126_177);
+        if h % 5 != 0 {
+            continue;
+        }
+        let fx = (gx * cell) as f32 + ((h >> 8) % cell) as f32;
+        let fy = (gy * cell) as f32 + ((h >> 16) % cell) as f32;
+        let d2 = (x as f32 - fx).powi(2) + (y as f32 - fy).powi(2);
+        let size = 0.8 + ((h >> 24) % 4) as f32 * 0.35;
+        best = best.max((-d2 / (size * size)).exp());
+    }
+    best
+}
+
+fn lerp_rgb(a: [u8; 3], b: [u8; 3], t: f32) -> [f32; 3] {
+    [0, 1, 2].map(|i| a[i] as f32 + (b[i] as f32 - a[i] as f32) * t)
+}
+
+/// Recolours one of the game's own boost meter pictures. Its shapes, segment gaps, tick marks and soft shadows stay;
+/// only the colours change. The fill runs from `start_rgb` at empty (bottom) round the left to `end_rgb` at full (top).
 pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, w: u32, h: u32, role: &str, look: &BoostLook) -> RgbaImage {
     let base = orig
-        .map(|im| {
-            if im.dimensions() == (w, h) {
-                im.clone()
-            } else {
-                imageops::resize(im, w, h, FilterType::Lanczos3)
-            }
-        })
+        .map(|im| if im.dimensions() == (w, h) { im.clone() } else { imageops::resize(im, w, h, FilterType::Lanczos3) })
         .unwrap_or_else(|| {
-            let cx = w as f32 * 0.5;
-            let cy = h as f32 * 0.5;
-            let r_max = w.min(h) as f32 * 0.46;
+            // Only for tests without game files: a plain ring or disc in the game's layout.
+            let (cx, cy, r) = (w as f32 * 0.5, h as f32 * 0.5, w.min(h) as f32 * 0.46);
             RgbaImage::from_fn(w, h, |x, y| {
-                let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt() / r_max.max(1.0);
+                let d = ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt() / r.max(1.0);
                 if role.contains("background") {
-                    if d <= 1.0 {
-                        Rgba([30, 32, 40, 225])
-                    } else {
-                        Rgba([0, 0, 0, 0])
-                    }
-                } else if (0.72..=0.98).contains(&d) {
-                    Rgba([255, 255, 255, 245])
+                    Rgba([0, 0, 0, if d <= 0.8 { 190 } else { 0 }])
+                } else if (0.7..=0.9).contains(&d) {
+                    Rgba([240, 230, 200, 230])
                 } else {
                     Rgba([0, 0, 0, 0])
                 }
             })
         });
-
-    let cx = w as f32 * 0.5;
-    let cy = h as f32 * 0.5;
-    let r_norm_div = (w.min(h) as f32 * 0.48).max(1.0);
-
+    let (cx, cy) = (w as f32 * 0.5, h as f32 * 0.5);
+    let half = w.min(h) as f32 * 0.5;
+    let opacity = look.disc_opacity.clamp(0.05, 1.0);
     RgbaImage::from_fn(w, h, |x, y| {
-        let src = base.get_pixel(x, y).0;
-        if src[3] == 0 {
+        let p = base.get_pixel(x, y).0;
+        if p[3] == 0 {
             return Rgba([0, 0, 0, 0]);
         }
-        let dx = x as f32 - cx;
-        let dy = y as f32 - cy;
-        let r = (dx * dx + dy * dy).sqrt() / r_norm_div;
-        let t = ((dx / r_norm_div) * 0.5 + 0.5).clamp(0.0, 1.0);
-        let stripe = if look.stripes && ((x + y) / 6) % 2 == 0 { 0.88 } else { 1.0 };
-        let snow = if look.snow { pixel_snow_sparkle(x, y) } else { 0.0 };
-
-        if role.contains("background") {
-            let is_outer_ring = r > 0.84;
-            let rgb = if is_outer_ring {
-                [
-                    (look.ring_rgb[0] as f32 * 0.75) as u8,
-                    (look.ring_rgb[1] as f32 * 0.75) as u8,
-                    (look.ring_rgb[2] as f32 * 0.75) as u8,
-                ]
-            } else {
-                look.disc_rgb
-            };
-            let nr = (rgb[0] as f32 * stripe + snow * 200.0).clamp(0.0, 255.0) as u8;
-            let ng = (rgb[1] as f32 * stripe + snow * 215.0).clamp(0.0, 255.0) as u8;
-            let nb = (rgb[2] as f32 * stripe + snow * 255.0).clamp(0.0, 255.0) as u8;
-            let na = if is_outer_ring {
-                src[3]
-            } else {
-                ((src[3] as f32) * look.disc_opacity.clamp(0.05, 1.0)).clamp(0.0, 255.0) as u8
-            };
-            Rgba([nr, ng, nb, if look.shadow || r <= 0.96 { na } else { na / 2 }])
-        } else {
-            let lum = (0.299 * src[0] as f32 + 0.587 * src[1] as f32 + 0.114 * src[2] as f32) / 255.0;
-            let gain = (0.55 + 0.45 * lum) * stripe;
-            let gr = look.start_rgb[0] as f32 * (1.0 - t) + look.end_rgb[0] as f32 * t;
-            let gg = look.start_rgb[1] as f32 * (1.0 - t) + look.end_rgb[1] as f32 * t;
-            let gb = look.start_rgb[2] as f32 * (1.0 - t) + look.end_rgb[2] as f32 * t;
-            Rgba([
-                (gr * gain + snow * 220.0).clamp(0.0, 255.0) as u8,
-                (gg * gain + snow * 230.0).clamp(0.0, 255.0) as u8,
-                (gb * gain + snow * 255.0).clamp(0.0, 255.0) as u8,
-                src[3],
-            ])
+        let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+        let r = (dx * dx + dy * dy).sqrt() / half;
+        let [pr, pg, pb, pa] = p.map(f32::from);
+        let lum = (0.299 * pr + 0.587 * pg + 0.114 * pb) / 255.0;
+        let sat = (pr.max(pg).max(pb) - pr.min(pg).min(pb)) / pr.max(pg).max(pb).max(1.0);
+        let snow = if look.snow { snow_at(x, y) } else { 0.0 };
+        let out = |c: [f32; 3], a: f32| {
+            let c = c.map(|v| v + (255.0 - v) * snow * 0.85);
+            let a = a.max(snow * 230.0 * (a / 255.0).sqrt());
+            Rgba([c[0].clamp(0.0, 255.0) as u8, c[1].clamp(0.0, 255.0) as u8, c[2].clamp(0.0, 255.0) as u8, a.clamp(0.0, 255.0) as u8])
+        };
+        if role.contains("glow") {
+            // The soft shadow under the meter.
+            return out(look.disc_rgb.map(|v| v as f32 * 0.5), if look.shadow { pa } else { 0.0 });
         }
+        if role.contains("background") {
+            if lum > 0.08 {
+                // Tick marks and the thin outline ring.
+                let c = look.ring_rgb.map(|v| v as f32 * (0.55 + 0.9 * lum).min(1.2));
+                return out(c, pa);
+            }
+            // The disc: the chosen colour, a touch lighter towards the top, and its soft edge as the shadow.
+            let lift = 1.0 + 0.10 * (-dy / half).clamp(-1.0, 1.0);
+            let c = look.disc_rgb.map(|v| (v as f32 * lift + 3.0 * (1.0 - r)).min(255.0));
+            let edge = r > 0.72;
+            let a = if edge && !look.shadow { pa * (1.0 - smooth01(r, 0.72, 0.8)) } else { pa };
+            return out(c, (a / 191.0 * 255.0 * opacity).min(255.0));
+        }
+        // Fill pieces. Where along the arc: bottom 0, left 0.5, top 1.
+        let ang = dy.atan2(dx).to_degrees();
+        let t = if (90.0..=180.0).contains(&ang) {
+            (ang - 90.0) / 180.0
+        } else if ang <= -90.0 {
+            (ang + 270.0) / 180.0
+        } else if ang > 0.0 {
+            0.0
+        } else {
+            1.0
+        };
+        let grad = lerp_rgb(look.start_rgb, look.end_rgb, t);
+        if sat < 0.12 && lum > 0.85 && role.ends_with("fill") && !(0.66..=0.9).contains(&r) {
+            // The thin white line and end caps drawn with the fill.
+            return out(look.ring_rgb.map(f32::from), pa);
+        }
+        if pa < 140.0 || lum < 0.12 {
+            // The glow around the segments, and the dark shading under the tinted ones.
+            let glow = if lum < 0.12 { look.disc_rgb.map(f32::from) } else { grad };
+            return out(glow, pa);
+        }
+        // Segments: the colour, with the original shading and a bright edge facing the centre.
+        let shade = (lum / 0.82).clamp(0.55, 1.25);
+        let mut c = grad.map(|v| if shade <= 1.0 { v * shade } else { v + (255.0 - v) * (shade - 1.0) * 0.8 });
+        let inner = 1.0 - smooth01(r, 0.70, 0.76);
+        c = c.map(|v| v + (255.0 - v) * inner * 0.35);
+        if look.stripes {
+            // A fine diagonal sheen across the segments.
+            let wave = 0.5 + 0.5 * ((x as f32 + y as f32) * std::f32::consts::TAU / 7.0).sin();
+            c = c.map(|v| v * (1.0 - 0.12 * wave));
+        }
+        out(c, pa)
     })
+}
+
+/// The game's meter put together from the styled pieces, at `fill` (0 to 1), for checking the look.
+pub fn compose_boost_meter(pieces: &[(String, RgbaImage)], fill: f32, size: u32) -> RgbaImage {
+    let mut canvas = RgbaImage::from_pixel(size, size, Rgba([0, 0, 0, 0]));
+    let find = |n: &str| pieces.iter().find(|(k, _)| k == n).map(|(_, im)| imageops::resize(im, size, size, FilterType::Triangle));
+    for name in ["boostmeter_glow", "boostmeter_background", "boostmeter_fill", "boostmeter_filltintableportion"] {
+        let Some(mut im) = find(name) else { continue };
+        if name.contains("fill") {
+            let (c, half) = (size as f32 * 0.5, size as f32 * 0.5);
+            for (x, y, p) in im.enumerate_pixels_mut() {
+                let ang = (y as f32 - c).atan2(x as f32 - c).to_degrees();
+                let t = if (90.0..=180.0).contains(&ang) { (ang - 90.0) / 180.0 } else if ang <= -90.0 { (ang + 270.0) / 180.0 } else { 2.0 };
+                let r = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt() / half;
+                if t > fill && r > 0.4 {
+                    p.0[3] = 0;
+                }
+            }
+        }
+        imageops::overlay(&mut canvas, &im, 0, 0);
+    }
+    canvas
 }
 
 /// Renders a crisp 2D preview of the custom radial Boost Meter on a dark OLED canvas.
@@ -568,4 +628,56 @@ pub fn reset_custom_hud(cooked_dir: &Path) -> Vec<String> {
     cleared.extend(restore_legacy_scoreboard_packages(cooked_dir));
     clear_rl_texture_cache();
     cleared
+}
+
+/// For previews outside this crate.
+pub fn style_boost_sprite_pub(orig: Option<&RgbaImage>, w: u32, h: u32, role: &str, look: &BoostLook) -> RgbaImage {
+    style_boost_sprite(orig, w, h, role, look)
+}
+
+const METER_PIECES: [&str; 4] = ["boostmeter_background", "boostmeter_fill", "boostmeter_filltintableportion", "boostmeter_glow"];
+
+/// The game's own meter pieces, read once from the untouched HUD package.
+static METER_ORIGINALS: std::sync::Mutex<Option<(std::path::PathBuf, Vec<(String, RgbaImage)>)>> = std::sync::Mutex::new(None);
+
+fn meter_originals(cooked_dir: &Path) -> Option<Vec<(String, RgbaImage)>> {
+    if let Ok(g) = METER_ORIGINALS.lock() {
+        if let Some((dir, pieces)) = g.as_ref() {
+            if dir == cooked_dir {
+                return Some(pieces.clone());
+            }
+        }
+    }
+    let pkg = cooked_dir.join("GFX_Hud_SF.upk");
+    let src = [vault_backup_path(&pkg), bak_path_for(&pkg), pkg.clone()].into_iter().find(|p| p.is_file())?;
+    let (upk, _) = unpack_upk_from_disk(&src).ok()?;
+    let mut pieces = Vec::new();
+    for (idx, exp) in upk.exports.iter().enumerate() {
+        let name = upk.resolve_name(exp.object_name).to_lowercase();
+        if upk.export_class_name(exp) == "Texture2D" && METER_PIECES.contains(&name.as_str()) {
+            if let Some(im) = decode_texture2d_export(&upk, idx, Some(cooked_dir)) {
+                pieces.push((name, im));
+            }
+        }
+    }
+    if pieces.len() < 2 {
+        return None;
+    }
+    if let Ok(mut g) = METER_ORIGINALS.lock() {
+        *g = Some((cooked_dir.to_path_buf(), pieces.clone()));
+    }
+    Some(pieces)
+}
+
+/// The meter as the game will draw it with `look`, at `fill` (0 to 1), from the player's own game files.
+pub fn render_boost_meter_preview(cooked_dir: &Path, look: &BoostLook, fill: f32, size: u32) -> Option<RgbaImage> {
+    let styled: Vec<(String, RgbaImage)> = meter_originals(cooked_dir)?
+        .into_iter()
+        .map(|(n, im)| {
+            let (w, h) = im.dimensions();
+            let s = style_boost_sprite(Some(&im), w, h, &n, look);
+            (n, s)
+        })
+        .collect();
+    Some(compose_boost_meter(&styled, fill.clamp(0.0, 1.0), size))
 }

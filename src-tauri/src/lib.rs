@@ -25,7 +25,7 @@ use underglow_core::presets;
 use underglow_core::rl_swapper::icon_system::IconCacheManager;
 use underglow_core::rl_swapper::mesh_3d::{load_car_body_mesh, DecalPaintFinish};
 use underglow_core::rl_swapper::studio_builders::{
-    generate_builtin_ball_look_for_cooked, generate_procedural_sky, list_sky_arenas, HudStudioConfig, BUILTIN_BALL_LOOKS,
+    generate_builtin_ball_look_for_cooked, generate_procedural_sky, list_sky_arenas, render_boost_meter_preview, BoostLook, HudStudioConfig, BUILTIN_BALL_LOOKS,
     SKY_PRESETS,
 };
 use underglow_core::rl_swapper::templates::{generate_ball_template, generate_decal_template_for_car};
@@ -434,6 +434,21 @@ async fn ball_look_image(app: AppHandle, name: String) -> Result<String, String>
     blocking(app, move |_, st| {
         let cooked = st.install().map(|i| i.cooked);
         assets::store_image(&generate_builtin_ball_look_for_cooked(&name, cooked.as_deref()))
+    })
+    .await
+}
+
+/// The boost meter as the game will draw it, as PNG bytes. Fails without game files; the page then draws its own.
+#[tauri::command]
+async fn boost_preview(app: AppHandle, look: BoostLook, amount: f32) -> Result<tauri::ipc::Response, String> {
+    blocking(app, move |_, st| {
+        let install = need_install(st)?;
+        let im = render_boost_meter_preview(&install.cooked, &look, amount / 100.0, 512).ok_or("The boost meter was not found in the game files")?;
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(im)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        Ok(tauri::ipc::Response::new(png))
     })
     .await
 }
@@ -1015,6 +1030,7 @@ pub fn run() {
             import_image,
             ball_look_image,
             decal_template,
+            boost_preview,
             ball_template,
             sky_arenas,
             sky_look_image,

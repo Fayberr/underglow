@@ -382,6 +382,7 @@ export function ug(kind: "icon" | "asset" | "lthumb" | "wthumb" | "acprev", key:
 export const api = {
   state: () => call<AppStateDto>("get_state"),
   updateCheck: () => call<UpdateFound | null>("update_check"),
+  boostPreview: (look: BoostLook, amount: number) => call<ArrayBuffer>("boost_preview", { look, amount }),
   updateInstall: () => call<void>("update_install"),
   findInstalls: () => call<Install[]>("find_installs"),
   setInstall: (path: string) => call<Install>("set_install", { path }),

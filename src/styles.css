@@ -493,6 +493,10 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 /* ── Boost meter preview ───────────────────────────────────────────────── */
 
 .boost-stage { aspect-ratio: 1; max-width: 300px; margin: 0 auto; width: 100%; }
+.game-meter { position: relative; z-index: 1; width: 100%; max-width: 320px; margin: 0 auto; aspect-ratio: 1; }
+.game-meter img { width: 100%; height: 100%; display: block; }
+/* The game writes the number in the middle of the disc. */
+.game-meter-num { position: absolute; inset: 0; display: grid; place-items: center; font-size: clamp(34px, 5vw, 58px); font-weight: 800; font-stretch: 125%; color: #fff; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
 .color-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
 .color-input { width: 44px; height: 28px; border-radius: 7px; border: 1px solid var(--line); padding: 0; background: none; cursor: pointer; }
 .color-input::-webkit-color-swatch-wrapper { padding: 3px; }

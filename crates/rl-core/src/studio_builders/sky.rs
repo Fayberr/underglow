@@ -77,53 +77,182 @@ pub fn list_sky_arenas(cooked_dir: &Path) -> Vec<(String, String)> {
     out
 }
 
+// The built-in skies are drawn per direction on the dome, not on the flat sheet: `u` runs once around, `v` from
+// straight up (0) to the horizon (1). So nothing stretches at the top and there is no seam at the sides.
+
+type V3 = [f32; 3];
+
+fn hash3(x: i32, y: i32, z: i32, seed: u32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263) ^ (z as u32).wrapping_mul(2_246_822_519) ^ seed.wrapping_mul(3_266_489_917);
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    (h ^ (h >> 16)) as f32 / u32::MAX as f32
+}
+
+fn noise(p: V3, seed: u32) -> f32 {
+    let i = p.map(|c| c.floor() as i32);
+    let f = p.map(|c| c - c.floor()).map(|t| t * t * (3.0 - 2.0 * t));
+    let at = |dx, dy, dz| hash3(i[0] + dx, i[1] + dy, i[2] + dz, seed);
+    let x = |dy, dz| at(0, dy, dz) + (at(1, dy, dz) - at(0, dy, dz)) * f[0];
+    let y = |dz| x(0, dz) + (x(1, dz) - x(0, dz)) * f[1];
+    y(0) + (y(1) - y(0)) * f[2]
+}
+
+/// Layered noise, 0 to 1.
+fn fbm(p: V3, octaves: u32, seed: u32) -> f32 {
+    let (mut sum, mut amp, mut norm, mut q) = (0.0, 0.5, 0.0, p);
+    for o in 0..octaves {
+        sum += amp * noise(q, seed + o);
+        norm += amp;
+        amp *= 0.55;
+        q = q.map(|c| c * 2.07 + 11.3);
+    }
+    sum / norm
+}
+
+fn ramp(t: f32, a: f32, b: f32) -> f32 {
+    let t = ((t - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn mix3(a: V3, b: V3, t: f32) -> V3 {
+    [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+fn add3(a: V3, b: V3, k: f32) -> V3 {
+    [0, 1, 2].map(|i| a[i] + b[i] * k)
+}
+
+/// Round stars wherever they are on the dome: one possible star per cell of space around the direction.
+fn stars(d: V3, cells: f32, share: f32, size: f32, seed: u32) -> V3 {
+    let p = d.map(|c| c * cells);
+    let base = p.map(|c| c.floor() as i32);
+    let mut out = [0.0; 3];
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            for dz in -1..=1 {
+                let c = [base[0] + dx, base[1] + dy, base[2] + dz];
+                let h = |k| hash3(c[0], c[1], c[2], seed + k);
+                if h(0) > share {
+                    continue;
+                }
+                let at = [c[0] as f32 + h(1), c[1] as f32 + h(2), c[2] as f32 + h(3)];
+                // Cells are in space, stars on the sphere: bring the point onto it.
+                let len = (at[0] * at[0] + at[1] * at[1] + at[2] * at[2]).sqrt().max(1e-3);
+                let on = at.map(|a| a / len * cells);
+                let r2: f32 = (0..3).map(|i| (p[i] - on[i]).powi(2)).sum();
+                let bright = h(4).powi(4);
+                let core = (-r2 / (size * size * (0.5 + 2.0 * bright))).exp();
+                let tint = mix3([1.0, 0.82, 0.66], [0.72, 0.82, 1.0], h(5));
+                out = add3(out, tint, core * (60.0 + 300.0 * bright));
+            }
+        }
+    }
+    out
+}
+
+fn sky_colour(preset: &str, u: f32, v: f32) -> V3 {
+    let theta = v * std::f32::consts::FRAC_PI_2;
+    let phi = u * std::f32::consts::TAU;
+    let d = [theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos()];
+    let up = 1.0 - v; // 0 at the horizon, 1 overhead
+    match preset {
+        "Aurora Borealis" => {
+            let mut c = mix3([10.0, 30.0, 42.0], [2.0, 5.0, 16.0], ramp(up, 0.0, 0.7));
+            c = add3(c, stars(d, 150.0, 0.11, 0.2, 11), 0.7);
+            // Three curtains: a wavy lower edge, bright rim, rays fading upwards.
+            for (k, (height, strength)) in [(0.22, 1.0), (0.40, 0.7), (0.60, 0.4)].into_iter().enumerate() {
+                let k = k as u32;
+                let around = [phi.cos(), phi.sin(), 0.0];
+                let edge = height + (fbm(around.map(|a| a * 2.3 + k as f32 * 7.0), 4, 20 + k) - 0.5) * 0.34;
+                let above = up - edge;
+                let shape = ramp(above, -0.025, 0.015) * (-above.max(0.0) * 7.5).exp();
+                let rays = fbm([phi.cos() * 38.0, phi.sin() * 38.0, up * 1.5 + k as f32 * 3.0], 3, 40 + k);
+                let patch = ramp(fbm(around.map(|a| a * 1.4 + k as f32 * 13.0), 3, 60 + k), 0.38, 0.68);
+                let colour = mix3([40.0, 255.0, 150.0], [150.0, 70.0, 220.0], ramp(above, 0.02, 0.22));
+                c = add3(c, colour, shape * (0.25 + 1.5 * rays * rays) * patch * strength);
+            }
+            c
+        }
+        "Neon Synth Sunset" => {
+            let mut c = mix3([255.0, 142.0, 74.0], [238.0, 52.0, 128.0], ramp(up, 0.0, 0.2));
+            c = mix3(c, [96.0, 24.0, 128.0], ramp(up, 0.16, 0.42));
+            c = mix3(c, [14.0, 8.0, 52.0], ramp(up, 0.40, 0.80));
+            c = add3(c, stars(d, 130.0, 0.08, 0.2, 31), ramp(up, 0.45, 0.8));
+            // The sun, with the stripes growing towards its lower half, once around the dome.
+            let around = ((u - 0.25 + 0.5).rem_euclid(1.0) - 0.5) * std::f32::consts::TAU * theta.sin();
+            let from = (around * around + ((up - 0.20) * std::f32::consts::FRAC_PI_2).powi(2)).sqrt();
+            let radius = 0.27;
+            let glow = (-(from - radius).max(0.0) * 6.0).exp();
+            c = add3(c, [255.0, 90.0, 110.0], glow * 0.35);
+            let low = ramp(0.22 - up, 0.0, 0.14);
+            let stripe = ((up * 62.0).fract() - low * 0.55).max(0.0);
+            let disc = ramp(radius - from, -0.004, 0.004) * if low > 0.0 { ramp(stripe, 0.0, 0.08) } else { 1.0 };
+            c = mix3(c, mix3([255.0, 62.0, 140.0], [255.0, 232.0, 120.0], ramp(up, 0.06, 0.36)), disc);
+            // Long thin clouds and two ridges of mountains.
+            let cloud = ramp(fbm([d[0] * 2.5, d[1] * 2.5, up * 22.0], 5, 33), 0.56, 0.78) * ramp(up, 0.10, 0.2) * ramp(0.46 - up, 0.0, 0.14);
+            c = mix3(c, [70.0, 16.0, 92.0], cloud * 0.7);
+            let around = [phi.cos(), phi.sin()];
+            for (k, (height, colour)) in [(0.135, [62.0, 14.0, 84.0]), (0.085, [18.0, 5.0, 34.0])].into_iter().enumerate() {
+                let ridge = height * (0.35 + 1.3 * fbm([around[0] * 5.0, around[1] * 5.0, k as f32 * 9.0], 5, 70 + k as u32));
+                c = mix3(c, colour, ramp(ridge - up, -0.002, 0.002));
+                c = add3(c, [255.0, 60.0, 170.0], (-(ridge - up).abs() * 420.0).exp() * 0.55);
+            }
+            c
+        }
+        "Crimson Nebula" => {
+            let warp = [0, 1, 2].map(|i| fbm(d.map(|a| a * 2.2 + i as f32 * 5.2), 4, 80 + i) - 0.5);
+            let q = [0, 1, 2].map(|i| d[i] * 2.4 + warp[i] * 2.6);
+            let gas = fbm(q, 6, 90);
+            let dust = fbm(q.map(|a| a * 1.9 + 4.0), 5, 95);
+            let mut c = [9.0, 4.0, 16.0];
+            c = mix3(c, [74.0, 8.0, 44.0], ramp(gas, 0.34, 0.55));
+            c = mix3(c, [196.0, 24.0, 70.0], ramp(gas, 0.52, 0.68));
+            c = mix3(c, [255.0, 132.0, 92.0], ramp(gas, 0.66, 0.80));
+            c = mix3(c, [255.0, 226.0, 196.0], ramp(gas, 0.76, 0.90));
+            let cool = ramp(fbm(d.map(|a| a * 1.6 + 9.0), 4, 99), 0.52, 0.72);
+            c = add3(c, [20.0, 40.0, 130.0], cool * 0.55 * (1.0 - ramp(gas, 0.6, 0.8)));
+            c = mix3(c, [8.0, 3.0, 12.0], ramp(dust, 0.52, 0.70) * 0.85);
+            c = add3(c, stars(d, 95.0, 0.10, 0.22, 101), 0.9);
+            add3(c, stars(d, 240.0, 0.22, 0.2, 103), 0.4)
+        }
+        "OLED Pitch Black" => [3.0, 3.0, 5.0],
+        _ => {
+            // Deep Space Starfield: a tilted galaxy band with dark lanes through it.
+            let n = [0.52, -0.20, 0.83];
+            let off = d[0] * n[0] + d[1] * n[1] + d[2] * n[2] - 0.30;
+            let wobble = (fbm(d.map(|a| a * 3.0), 4, 110) - 0.5) * 0.22;
+            let band = (-((off + wobble) / 0.17).powi(2)).exp();
+            let clumps = fbm(d.map(|a| a * 7.0), 6, 111);
+            let lanes = ramp(fbm(d.map(|a| a * 9.0 + 3.0), 5, 112), 0.50, 0.66) * (-((off + wobble * 1.6) / 0.07).powi(2)).exp();
+            let mut c = mix3([6.0, 10.0, 24.0], [2.0, 3.0, 9.0], ramp(up, 0.0, 0.5));
+            let glow = band * (0.25 + 1.5 * clumps * clumps);
+            c = add3(c, mix3([70.0, 90.0, 160.0], [190.0, 165.0, 150.0], ramp(band * clumps, 0.25, 0.6)), glow * 0.72);
+            c = mix3(c, [8.0, 6.0, 12.0], lanes * 0.8);
+            c = add3(c, stars(d, 80.0, 0.10, 0.22, 120), 1.0);
+            c = add3(c, stars(d, 190.0, 0.16, 0.2, 130), 0.55);
+            add3(c, stars(d, 320.0, 0.30, 0.2, 140), 0.25 + 0.6 * band)
+        }
+    }
+}
+
 pub fn generate_procedural_sky(preset: &str, width: u32, height: u32) -> RgbaImage {
     let w = width.max(64);
     let h = height.max(32);
-    RgbaImage::from_fn(w, h, |x, y| {
-        let u = x as f32 / w as f32;
-        let v = y as f32 / h as f32; // 0 = zenith, 1 = horizon/nadir
-        let star_hash = (x.wrapping_mul(2654435761) ^ y.wrapping_mul(2246822519)).wrapping_mul(3266489917);
-        let star = if (star_hash & 0x3FF) == 1 {
-            ((star_hash >> 12) & 0xFF) as f32 / 255.0
-        } else {
-            0.0
-        };
-
-        match preset {
-            "Aurora Borealis" => {
-                let wave = ((u * 18.8 + (v * 6.0).sin() * 1.4).sin() * 0.5 + 0.5)
-                    * (1.0 - (v - 0.36).abs() * 3.1).clamp(0.0, 1.0);
-                let r = (6.0 + 24.0 * wave + star * 190.0).clamp(0.0, 255.0) as u8;
-                let g = (12.0 + 195.0 * wave + star * 210.0).clamp(0.0, 255.0) as u8;
-                let b = (24.0 + 150.0 * wave + star * 240.0).clamp(0.0, 255.0) as u8;
-                Rgba([r, g, b, 255])
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    pixels.par_chunks_mut((w * 4) as usize).enumerate().for_each(|(y, row)| {
+        let v = (y as f32 + 0.5) / h as f32;
+        for (x, px) in row.chunks_exact_mut(4).enumerate() {
+            let u = (x as f32 + 0.5) / w as f32;
+            let c = sky_colour(preset, u, v);
+            // A little grain keeps the dark gradients from banding.
+            let grain = hash3(x as i32, y as i32, 0, 7) - 0.5;
+            for i in 0..3 {
+                px[i] = (c[i] + grain * 1.6).clamp(0.0, 255.0) as u8;
             }
-            "Neon Synth Sunset" => {
-                let hz = (1.0 - (v - 0.62).abs() * 2.4).clamp(0.0, 1.0);
-                let r = (18.0 + 225.0 * hz.powf(0.8) + star * 140.0 * (1.0 - hz)).clamp(0.0, 255.0) as u8;
-                let g = (10.0 + 95.0 * hz.powf(1.6) + star * 140.0 * (1.0 - hz)).clamp(0.0, 255.0) as u8;
-                let b = (42.0 + 145.0 * (1.0 - v) + 60.0 * hz).clamp(0.0, 255.0) as u8;
-                Rgba([r, g, b, 255])
-            }
-            "Crimson Nebula" => {
-                let neb = ((u * 12.56).sin() * (v * 9.42).cos() * 0.5 + 0.5) * (1.0 - v * 0.55);
-                let r = (12.0 + 165.0 * neb + star * 210.0).clamp(0.0, 255.0) as u8;
-                let g = (6.0 + 22.0 * neb + star * 190.0).clamp(0.0, 255.0) as u8;
-                let b = (18.0 + 68.0 * neb + star * 220.0).clamp(0.0, 255.0) as u8;
-                Rgba([r, g, b, 255])
-            }
-            "OLED Pitch Black" => Rgba([4, 4, 6, 255]),
-            _ => {
-                // Deep Space Starfield
-                let band = (1.0 - ((v - 0.42 + (u * std::f32::consts::TAU).sin() * 0.12).abs() * 5.2)).clamp(0.0, 1.0);
-                let r = (5.0 + 18.0 * band + star * 235.0).clamp(0.0, 255.0) as u8;
-                let g = (7.0 + 26.0 * band + star * 240.0).clamp(0.0, 255.0) as u8;
-                let b = (14.0 + 48.0 * band + star * 255.0).clamp(0.0, 255.0) as u8;
-                Rgba([r, g, b, 255])
-            }
+            px[3] = 255;
         }
-    })
+    });
+    RgbaImage::from_raw(w, h, pixels).unwrap_or_else(|| RgbaImage::new(w, h))
 }
 
 /// The sky dome wraps the picture once around, bottom edge at the horizon, and gathers the whole top edge into
@@ -132,7 +261,16 @@ pub fn generate_procedural_sky(preset: &str, width: u32, height: u32) -> RgbaIma
 /// top and not at all from halfway down.
 pub fn settle_zenith(img: &mut RgbaImage) {
     let (w, h) = img.dimensions();
-    if w == 0 {
+    if w == 0 || h == 0 {
+        return;
+    }
+    // A picture made for a dome already has an even top row and is left as it is.
+    let top: Vec<[u8; 4]> = (0..w).map(|x| img.get_pixel(x, 0).0).collect();
+    let uneven = (0..3).any(|c| {
+        let mean = top.iter().map(|p| f32::from(p[c])).sum::<f32>() / w as f32;
+        top.iter().map(|p| (f32::from(p[c]) - mean).abs()).sum::<f32>() / w as f32 > 5.0
+    });
+    if !uneven {
         return;
     }
     let reach = h as f32 * 0.5;

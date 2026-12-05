@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
-import type { BoostLook, HudConfig } from "../api";
+import { api, inTauri, type BoostLook, type HudConfig } from "../api";
 import { Toggle } from "../components/ui";
 import { hexRgb, rgbHex } from "../lib";
 import { useApp } from "../store";
@@ -96,7 +96,7 @@ export function BoostPage() {
       </section>
       <aside className="inspector" aria-label="Boost meter preview">
         <div className="stage" style={{ ["--rc" as string]: rgbHex(b.end_rgb), aspectRatio: "1" }}>
-          <BoostMeter look={b} amount={amount} />
+          <GameMeter look={b} amount={amount} />
         </div>
         <label className="stack" style={{ gap: 6 }}>
           <span className="row">
@@ -127,6 +127,46 @@ export function BoostPage() {
           )}
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** The meter drawn from the game's own pieces in this look. Falls back to the drawn one without game files. */
+function GameMeter({ look, amount }: { look: BoostLook; amount: number }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(!inTauri);
+  const shown = useRef<string | null>(null);
+  const key = JSON.stringify(look);
+  useEffect(() => {
+    if (!inTauri) return;
+    let gone = false;
+    // Wait for a pause in slider moves, then ask once.
+    const t = setTimeout(() => {
+      api.boostPreview(JSON.parse(key) as BoostLook, amount).then(
+        (png) => {
+          if (gone) return;
+          if (shown.current) URL.revokeObjectURL(shown.current);
+          shown.current = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+          setUrl(shown.current);
+          setFailed(false);
+        },
+        () => !gone && setFailed(true),
+      );
+    }, 90);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [key, amount]);
+  useEffect(() => () => {
+    if (shown.current) URL.revokeObjectURL(shown.current);
+  }, []);
+  if (failed) return <BoostMeter look={look} amount={amount} />;
+  if (!url) return null;
+  return (
+    <div className="game-meter" role="img" aria-label={`Boost meter at ${amount}, as the game draws it`}>
+      <img src={url} alt="" draggable={false} />
+      <span className="game-meter-num num">{amount}</span>
     </div>
   );
 }
