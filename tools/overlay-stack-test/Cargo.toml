@@ -1,0 +1,12 @@
+[package]
+name = "overlay-stack-test"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+underglow-core = { path = "shim" }
+winapi = { version = "0.3", features = ["winuser", "windef", "minwindef", "libloaderapi", "wingdi", "winbase", "dwmapi", "handleapi", "tlhelp32", "ntdef", "winnt", "processthreadsapi"] }
+
+# Its own project: not part of the app's workspace.
+[workspace]

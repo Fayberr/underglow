@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Play, Trash2, Upload } from "lucide-react";
-import { api, type Corner, type Cue, type Settings } from "../api";
+import { api, type Corner, type Cue, type PadChoice, type Settings } from "../api";
 import { Notice, Toggle } from "../components/ui";
 import { AUDIO_FILTER, openLink, pickFile } from "../files";
 import { useApp } from "../store";
@@ -21,6 +21,12 @@ const CORNERS: { id: Corner; label: string }[] = [
   { id: "top-right", label: "Top right" },
   { id: "bottom-left", label: "Bottom left" },
   { id: "bottom-right", label: "Bottom right" },
+];
+
+const PAD_CHOICES: { id: PadChoice; label: string }[] = [
+  { id: "auto", label: "Automatic" },
+  { id: "xbox", label: "Xbox" },
+  { id: "playstation", label: "PlayStation" },
 ];
 
 const validDiscordId = (id: string) => /^\d{17,20}$/.test(id.trim());
@@ -128,15 +134,27 @@ export function MiscPage() {
                 onChange={(v) => void save({ overlay: v })}
                 disabled={!s.matchStats}
                 title="Show session over the game"
-                detail="A small box with wins, losses and your goals while Rocket League runs. Clicks go through it. It shows only while Rocket League is in front, in borderless or windowed mode."
+                detail="A small box with wins, losses and your goals while Rocket League runs. Clicks go through it. It stays over Rocket League when you click on another screen, but never covers a window that is in front of the game. Works in borderless or windowed mode."
               />
               <Toggle
                 checked={s.inputOverlay}
                 onChange={(v) => void save({ inputOverlay: v })}
                 disabled={!s.matchStats}
                 title="Show controller input"
-                detail="Sticks, triggers and buttons of your controller in the same box. Works with Xbox controllers and controllers set up through Steam or DS4Windows. Keyboards are not shown."
+                detail="Shows what your controller is doing, drawn as an Xbox or PlayStation controller: sticks, triggers, d-pad and buttons. Works with Xbox controllers and controllers set up through Steam or DS4Windows. A PlayStation controller that only the game reads by itself is not shown. Keyboards are not shown."
               />
+              <div className="pad-choice">
+                <span className="label">Controller drawing</span>
+                <div className="segmented" role="group" aria-label="Controller drawing">
+                  {PAD_CHOICES.map((c) => (
+                    <button key={c.id} aria-pressed={s.padLayout === c.id} disabled={!s.inputOverlay || !s.matchStats} onClick={() => void save({ padLayout: c.id })}>
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="small">Automatic draws a PlayStation controller when one is connected, otherwise an Xbox one. Pick one yourself if you use both.</span>
+              </div>
+              <span className="label">Corner of the game</span>
               <div className="segmented corners" role="group" aria-label="Overlay corner">
                 {CORNERS.map((c) => (
                   <button key={c.id} aria-pressed={s.overlayCorner === c.id} disabled={!(s.overlay || s.inputOverlay) || !s.matchStats} onClick={() => void save({ overlayCorner: c.id })}>

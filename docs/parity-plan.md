@@ -29,10 +29,10 @@ Only the documented local feed (https://www.rocketleague.com/developer/stats-api
 | Switch the feed on from the app | Built (it was already on, on the one PC checked) |
 | Live score with boost for your own team | Built, format checked against a live online match |
 | Session stats and match history | Built, not yet tried through a full match |
-| Overlay window during a match | Built, not yet seen over the game |
+| Overlay window during a match | Built; stays over the game window (also while another screen has the focus), behind any window in front of the game; layout checked on a Windows desktop with made-up windows (`tools/overlay-stack-test`), not yet seen over the real game |
 | Own goal, save, demo, win and loss sounds | Built, not yet heard in game |
 | Fastest goal speed | Built (session and history) |
-| Controller input in the overlay | Built (Xbox-style controllers; keyboards are not read) |
+| Controller input in the overlay | Built: drawn as an Xbox or PlayStation controller (automatic, or chosen). Reads XInput, so PlayStation controllers need Steam Input or DS4Windows; keyboards are not read |
 | Discord status | Built (Rich Presence). Uses Underglow's own Discord application, with its title, picture and a website button; shows menus, free play, training or the match mode the whole time the game runs. The player only switches it on, on the Stats page |
 | Ranks and MMR | Not built: the game's feed has no rank, and the sites that have one do not allow apps to read them without their permission |
 

@@ -10,6 +10,7 @@ pub mod game;
 pub mod graphics;
 pub mod journal;
 pub mod launch;
+pub mod overlay;
 pub mod paths;
 pub mod presets;
 pub mod setup;

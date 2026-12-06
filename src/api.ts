@@ -143,9 +143,13 @@ export interface Settings {
   discordStatus: boolean;
   discordAppId: string;
   overlayCorner: Corner;
+  padLayout: PadChoice;
   cueSounds: Partial<Record<Cue, string>>;
 }
 
+/** "auto" follows the connected controller. */
+export type PadChoice = "auto" | PadLayout;
+export type PadLayout = "xbox" | "playstation";
 export type Corner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 export type Cue = "myGoal" | "teamGoal" | "theirGoal" | "save" | "epicSave" | "demo" | "win" | "loss";
 
@@ -220,6 +224,12 @@ export interface Pad {
   lt: number;
   rt: number;
   buttons: number;
+}
+
+/** What the overlay draws: the controller drawing, and the controller (null when none is connected). */
+export interface PadState {
+  layout: PadLayout;
+  pad: Pad | null;
 }
 
 export interface StatsInfo extends StatsSnapshot {

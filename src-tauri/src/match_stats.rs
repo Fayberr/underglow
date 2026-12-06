@@ -213,8 +213,22 @@ fn play_wav(_file: &std::path::Path) -> Result<(), String> {
 
 const OVERLAY_WIDTH: f64 = 280.0;
 const SESSION_HEIGHT: f64 = 106.0;
-const PAD_HEIGHT: f64 = 116.0;
+const PAD_HEIGHT: f64 = 190.0;
+const BOX_GAP: f64 = 8.0;
 const MARGIN: f64 = 24.0;
+
+/// Size (logical pixels) and corner of the overlay for the current settings.
+struct Target {
+    width: f64,
+    height: f64,
+    corner: String,
+}
+
+fn overlay_target(settings: &crate::Settings) -> Target {
+    let boxes: Vec<f64> = [settings.overlay.then_some(SESSION_HEIGHT), settings.input_overlay.then_some(PAD_HEIGHT)].into_iter().flatten().collect();
+    let height = boxes.iter().sum::<f64>() + BOX_GAP * boxes.len().saturating_sub(1) as f64;
+    Target { width: OVERLAY_WIDTH, height, corner: settings.overlay_corner.clone() }
+}
 
 /// Shows the overlay while the game's feed is connected and the player wants it, hides it
 /// otherwise. Builds the window on its own thread: building one on the main thread hangs on Windows.
@@ -222,7 +236,7 @@ pub fn sync_overlay(app: AppHandle) {
     std::thread::spawn(move || {
         let settings = app.state::<AppState>().settings();
         let show = (settings.overlay || settings.input_overlay) && settings.match_stats && app.state::<Hub>().connected.load(Ordering::Relaxed);
-        let height = if settings.overlay { SESSION_HEIGHT } else { 0.0 } + if settings.input_overlay { PAD_HEIGHT } else { 0.0 };
+        let target = overlay_target(&settings);
         publish(&app);
         let existing = app.get_webview_window(OVERLAY);
         if !show {
@@ -234,14 +248,16 @@ pub fn sync_overlay(app: AppHandle) {
         let window = match existing {
             Some(w) => w,
             None => {
+                // Built hidden and not always-on-top: `front::follow` shows it over the game and keeps it
+                // directly in front of the game's window, behind any other window that covers the game.
                 let built = WebviewWindowBuilder::new(&app, OVERLAY, WebviewUrl::App("index.html".into()))
                     .title("Underglow overlay")
-                    .inner_size(OVERLAY_WIDTH, height)
+                    .inner_size(target.width, target.height)
                     .decorations(false)
                     .transparent(true)
                     .shadow(false)
                     .resizable(false)
-                    .always_on_top(true)
+                    .visible(false)
                     .skip_taskbar(true)
                     .focused(false)
                     .focusable(false)
@@ -253,107 +269,123 @@ pub fn sync_overlay(app: AppHandle) {
             }
         };
         let _ = window.set_ignore_cursor_events(true);
-        let _ = window.set_size(tauri::LogicalSize::new(OVERLAY_WIDTH, height));
-        if let Ok(Some(monitor)) = window.primary_monitor() {
-            let scale = monitor.scale_factor();
-            let size = monitor.size().to_logical::<f64>(scale);
-            let origin = monitor.position().to_logical::<f64>(scale);
-            let right = settings.overlay_corner.ends_with("right");
-            let bottom = settings.overlay_corner.starts_with("bottom");
-            let x = if right { size.width - OVERLAY_WIDTH - MARGIN } else { MARGIN };
-            let y = if bottom { size.height - height - MARGIN } else { MARGIN };
-            let _ = window.set_position(tauri::LogicalPosition::new(origin.x + x, origin.y + y));
-        }
-        // A new window starts visible: hide it at once unless the game is in front.
-        front::follow(&window, &mut front::Seen::default());
+        front::follow(&window, &mut front::Seen::default(), &target);
     });
 }
 
-/// The overlay belongs over the game only: hidden whenever another window is in front.
+/// Keeps the overlay over the game's window and nowhere else. It stays while another program has the focus
+/// (a second screen, say), but never covers a window that is itself in front of the game.
 pub fn watch_focus(app: AppHandle) {
+    let (wake, woken) = std::sync::mpsc::channel::<()>();
+    front::watch_events(wake);
     let mut seen = front::Seen::default();
     loop {
         let wait = match app.get_webview_window(OVERLAY) {
             Some(window) => {
-                front::follow(&window, &mut seen);
-                200
+                front::follow(&window, &mut seen, &overlay_target(&app.state::<AppState>().settings()));
+                100
             }
             None => 1000,
         };
-        std::thread::sleep(Duration::from_millis(wait));
+        // Windows tells us when the front window changes, so the overlay follows at once instead of at the next tick.
+        let _ = woken.recv_timeout(Duration::from_millis(wait));
+        while woken.try_recv().is_ok() {}
     }
 }
 
-/// Only asks Windows which window is in front and which program owns it; the game is never opened.
+/// Only asks Windows about windows (which is in front, where the game is) and which program owns them; the game
+/// is never opened. The overlay is placed in the window stack directly in front of the game's window.
 #[cfg(windows)]
 mod front {
+    use super::{Target, MARGIN};
+    use crate::stack::{game_window, on_screen};
+    pub use crate::stack::Seen;
+    use std::ptr::null_mut;
+    use std::sync::mpsc::Sender;
+    use std::sync::OnceLock;
     use tauri::WebviewWindow;
-    use winapi::um::handleapi::{CloseHandle, INVALID_HANDLE_VALUE};
-    use winapi::um::tlhelp32::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use underglow_core::overlay::{corner_rect, scale_at, Px};
+    use winapi::shared::minwindef::DWORD;
+    use winapi::shared::ntdef::LONG;
+    use winapi::shared::windef::{HWINEVENTHOOK, HWND, POINT, RECT};
     use winapi::um::winuser::{
-        GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE,
+        ClientToScreen, DispatchMessageW, GetClientRect, GetMessageW, IsWindowVisible, SetWinEventHook, ShowWindow, TranslateMessage,
+        EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, MSG, SW_HIDE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
     };
 
-    /// The last program found in front, so the process list is only read when that changes.
-    #[derive(Default)]
-    pub struct Seen(Option<(u32, bool)>);
-
-    fn is_game(pid: u32) -> bool {
-        // SAFETY: the snapshot handle is checked and closed; `entry` is a properly sized PROCESSENTRY32W.
+    /// Puts the overlay in the game's top-left..bottom-right corner area, directly in front of the game's window,
+    /// or hides it while the game cannot be seen. A window in front of the game stays in front of the overlay.
+    pub fn follow(window: &WebviewWindow, seen: &mut Seen, target: &Target) {
+        let Ok(handle) = window.hwnd() else { return };
+        let me = handle.0 as HWND;
+        let game = game_window(seen, "RocketLeague.exe").filter(|g| on_screen(*g));
+        // SAFETY: `me` is the live overlay window and `game` was just checked; none of these calls moves the focus.
         unsafe {
-            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if snap == INVALID_HANDLE_VALUE {
-                return false;
-            }
-            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-            let mut more = Process32FirstW(snap, &mut entry);
-            let mut found = false;
-            while more != 0 {
-                if entry.th32ProcessID == pid {
-                    let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
-                    found = String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("RocketLeague.exe");
-                    break;
+            let shown = IsWindowVisible(me) != 0;
+            let hide = || {
+                if shown {
+                    ShowWindow(me, SW_HIDE);
                 }
-                more = Process32NextW(snap, &mut entry);
+            };
+            let Some(game) = game else { return hide() };
+            // The game's drawing area in screen pixels.
+            let mut client: RECT = std::mem::zeroed();
+            let mut origin = POINT { x: 0, y: 0 };
+            GetClientRect(game, &mut client);
+            ClientToScreen(game, &mut origin);
+            let area = Px { x: origin.x, y: origin.y, w: client.right - client.left, h: client.bottom - client.top };
+            if area.w < 200 || area.h < 120 {
+                return hide();
             }
-            CloseHandle(snap);
-            found
+            let screens: Vec<(Px, f64)> = window
+                .available_monitors()
+                .unwrap_or_default()
+                .iter()
+                .map(|m| (Px { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32 }, m.scale_factor()))
+                .collect();
+            let want = corner_rect(area, scale_at(&screens, area.x + area.w / 2, area.y + area.h / 2), target.width, target.height, MARGIN, &target.corner);
+            crate::stack::stack_in_front(me, game, want);
         }
     }
 
-    pub fn follow(window: &WebviewWindow, seen: &mut Seen) {
-        let Ok(handle) = window.hwnd() else { return };
-        let hwnd = handle.0 as winapi::shared::windef::HWND;
-        let mut pid = 0u32;
-        // SAFETY: plain queries; a null foreground window leaves `pid` at 0.
-        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
-        let game = match seen.0 {
-            Some((last, game)) if last == pid => game,
-            _ => {
-                let game = pid != 0 && is_game(pid);
-                seen.0 = Some((pid, game));
-                game
-            }
-        };
-        // SAFETY: `hwnd` is the live overlay window; none of these calls moves the focus.
-        unsafe {
-            if game != (IsWindowVisible(hwnd) != 0) {
-                ShowWindow(hwnd, if game { SW_SHOWNOACTIVATE } else { SW_HIDE });
-                if game {
-                    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    static WAKE: OnceLock<Sender<()>> = OnceLock::new();
+
+    unsafe extern "system" fn front_changed(_: HWINEVENTHOOK, _: DWORD, _: HWND, _: LONG, _: LONG, _: DWORD, _: DWORD) {
+        if let Some(tx) = WAKE.get() {
+            let _ = tx.send(());
+        }
+    }
+
+    /// Wakes `wake` whenever Windows reports a change of the front window, a window switch, or a minimize.
+    /// The hook only listens (it runs in this program, nothing is injected anywhere).
+    pub fn watch_events(wake: Sender<()>) {
+        if WAKE.set(wake).is_err() {
+            return;
+        }
+        std::thread::spawn(|| {
+            // SAFETY: an out-of-context hook delivers its events as messages to this thread, which pumps them below.
+            unsafe {
+                let hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, null_mut(), Some(front_changed), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+                if hook.is_null() {
+                    return;
+                }
+                let mut msg: MSG = std::mem::zeroed();
+                while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
                 }
             }
-        }
+        });
     }
 }
 
 #[cfg(not(windows))]
 mod front {
+    use super::Target;
     #[derive(Default)]
     pub struct Seen;
-    pub fn follow(_window: &tauri::WebviewWindow, _seen: &mut Seen) {}
+    pub fn follow(_window: &tauri::WebviewWindow, _seen: &mut Seen, _target: &Target) {}
+    pub fn watch_events(_wake: std::sync::mpsc::Sender<()>) {}
 }
 
 // ── Commands ────────────────────────────────────────────────────────────────

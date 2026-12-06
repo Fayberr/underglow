@@ -3,6 +3,8 @@
 
 mod discord_status;
 mod match_stats;
+#[cfg(windows)]
+mod stack;
 mod pad;
 mod protocol;
 mod hung_game;
@@ -63,6 +65,8 @@ pub struct Settings {
     pub input_overlay: bool,
     /// "top-left", "top-right", "bottom-left" or "bottom-right".
     pub overlay_corner: String,
+    /// Controller drawing in the overlay: "auto" (follows the connected controller), "xbox" or "playstation".
+    pub pad_layout: String,
     /// Show the match as your Discord status.
     pub discord_status: bool,
     /// ID of a Discord application the player made, which names the status.
@@ -86,6 +90,7 @@ impl Default for Settings {
             discord_status: false,
             discord_app_id: String::new(),
             overlay_corner: "top-right".into(),
+            pad_layout: "auto".into(),
             cue_sounds: Default::default(),
         }
     }
