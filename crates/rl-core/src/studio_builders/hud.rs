@@ -23,6 +23,10 @@ pub struct BoostLook {
     pub stripes: bool,
     pub shadow: bool,
     pub snow: bool,
+    /// Colour of the full boost part (boost 81 to 100: the top segments, the number's outline, the BOOST label and the
+    /// glow). `None` keeps the game's own team colour there. Missing in older saved setups, so it reads as `None`.
+    #[serde(default)]
+    pub top_rgb: Option<[u8; 3]>,
 }
 
 impl Default for BoostLook {
@@ -36,6 +40,7 @@ impl Default for BoostLook {
             stripes: true,
             shadow: true,
             snow: false,
+            top_rgb: Some([112, 243, 152]),
         }
     }
 }
@@ -75,6 +80,7 @@ impl HudStudioConfig {
                     stripes: false,
                     shadow: true,
                     snow: false,
+                    top_rgb: Some([245, 246, 250]),
                 },
             },
             "Solar Gold" => Self {
@@ -88,6 +94,7 @@ impl HudStudioConfig {
                     stripes: true,
                     shadow: true,
                     snow: false,
+                    top_rgb: Some([253, 224, 71]),
                 },
             },
             "Crimson Pulse" => Self {
@@ -101,6 +108,7 @@ impl HudStudioConfig {
                     stripes: true,
                     shadow: true,
                     snow: false,
+                    top_rgb: Some([251, 113, 133]),
                 },
             },
             "Glacier Frost" => Self {
@@ -114,6 +122,7 @@ impl HudStudioConfig {
                     stripes: false,
                     shadow: true,
                     snow: true,
+                    top_rgb: Some([224, 242, 254]),
                 },
             },
             "Violet Synth" => Self {
@@ -127,6 +136,7 @@ impl HudStudioConfig {
                     stripes: true,
                     shadow: true,
                     snow: false,
+                    top_rgb: Some([236, 72, 153]),
                 },
             },
             _ => Self {
@@ -236,6 +246,15 @@ pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, w: u32, h: u32, role:
             let a = if edge && !look.shadow { pa * (1.0 - smooth01(r, 0.72, 0.8)) } else { pa };
             return out(c, (a / 191.0 * 255.0 * opacity).min(255.0));
         }
+        if role.contains("tintable") {
+            // The top segments (boost 81 to 100). The game adds a colour on top of this picture: our chosen one (patched
+            // in by `hud_swf`) or the team colour. So with a chosen colour the picture is black and the segments come
+            // out as exactly that colour; without one it stays the game's own picture.
+            return match look.top_rgb {
+                Some(_) => out([0.0, 0.0, 0.0], pa),
+                None => out([pr, pg, pb], pa),
+            };
+        }
         // Fill pieces. Where along the arc: bottom 0, left 0.5, top 1.
         let ang = dy.atan2(dx).to_degrees();
         let t = if (90.0..=180.0).contains(&ang) {
@@ -271,19 +290,49 @@ pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, w: u32, h: u32, role:
     })
 }
 
-/// The game's meter put together from the styled pieces, at `fill` (0 to 1), for checking the look.
-pub fn compose_boost_meter(pieces: &[(String, RgbaImage)], fill: f32, size: u32) -> RgbaImage {
+/// What the game adds to the full boost segments when no colour is chosen: a team blue measured from an in-game screenshot
+/// (the real colour is the player's team colour).
+pub const TEAM_COLOUR_SAMPLE: [u8; 3] = [40, 84, 227];
+
+/// The game's meter put together from the styled pieces, at `amount` (boost 0 to 1), for checking the look. The left side
+/// (the fill picture) covers boost 0 to 80 from the bottom up to the top; the tintable picture is boost 81 to 100 from the
+/// top round to the right, and the game adds `add_rgb` (chosen colour or team colour) on top of it.
+pub fn compose_boost_meter(pieces: &[(String, RgbaImage)], amount: f32, size: u32, add_rgb: [u8; 3]) -> RgbaImage {
     let mut canvas = RgbaImage::from_pixel(size, size, Rgba([0, 0, 0, 0]));
     let find = |n: &str| pieces.iter().find(|(k, _)| k == n).map(|(_, im)| imageops::resize(im, size, size, FilterType::Triangle));
+    let c = size as f32 * 0.5;
     for name in ["boostmeter_glow", "boostmeter_background", "boostmeter_fill", "boostmeter_filltintableportion"] {
         let Some(mut im) = find(name) else { continue };
-        if name.contains("fill") {
-            let (c, half) = (size as f32 * 0.5, size as f32 * 0.5);
+        if name.ends_with("filltintableportion") {
+            // Visible parts: from the top clockwise, as far as the boost above 80 reaches.
+            let angle = |x: u32, y: u32| (y as f32 + 0.5 - c).atan2(x as f32 + 0.5 - c).to_degrees();
+            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+            for (x, y, p) in im.enumerate_pixels() {
+                if p.0[3] > 20 {
+                    let a = angle(x, y);
+                    lo = lo.min(a);
+                    hi = hi.max(a);
+                }
+            }
+            let reach = ((amount - 0.8) / 0.2).clamp(0.0, 1.0);
             for (x, y, p) in im.enumerate_pixels_mut() {
-                let ang = (y as f32 - c).atan2(x as f32 - c).to_degrees();
+                let u = if hi > lo { (angle(x, y) - lo) / (hi - lo) } else { 0.0 };
+                if u > reach + 1e-4 {
+                    p.0[3] = 0;
+                } else {
+                    for i in 0..3 {
+                        p.0[i] = (p.0[i] as u16 + add_rgb[i] as u16).min(255) as u8;
+                    }
+                }
+            }
+        } else if name == "boostmeter_fill" {
+            for (x, y, p) in im.enumerate_pixels_mut() {
+                let ang = (y as f32 + 0.5 - c).atan2(x as f32 + 0.5 - c).to_degrees();
+                let r = (((x as f32 + 0.5 - c).powi(2) + (y as f32 + 0.5 - c).powi(2)).sqrt()) / c;
+                // Along the arc: bottom 0, left 0.5, top 1 (that is boost 80). The right half only holds the end cap of a full meter.
                 let t = if (90.0..=180.0).contains(&ang) { (ang - 90.0) / 180.0 } else if ang <= -90.0 { (ang + 270.0) / 180.0 } else { 2.0 };
-                let r = ((x as f32 - c).powi(2) + (y as f32 - c).powi(2)).sqrt() / half;
-                if t > fill && r > 0.4 {
+                let shown = if t <= 1.0 { t * 0.8 <= amount } else { amount >= 0.995 };
+                if !shown && r > 0.4 {
                     p.0[3] = 0;
                 }
             }
@@ -428,6 +477,8 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
 
     let mut modified_pkgs = Vec::new();
     let mut total_sprites = 0usize;
+    let mut total_movies = 0usize;
+    let mut notes: Vec<String> = Vec::new();
 
     for &pkg_name in &HUD_PACKAGES {
         let pkg_path = cooked_dir.join(pkg_name);
@@ -476,7 +527,23 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
             }
         }
 
-        if pkg_hits > 0 {
+        // The full boost colour lives in the HUD movie's script, not in a picture (see `hud_swf`).
+        let mut movie_hits = 0usize;
+        if let Some(rgb) = cfg.boost.top_rgb {
+            for exp in upk.exports.iter().filter(|e| upk.export_class_name(e) == "SwfMovie") {
+                let (from, to) = (exp.serial_offset, exp.serial_offset + exp.serial_size);
+                if to > mod_bytes.len() {
+                    continue;
+                }
+                match super::hud_swf::recolour_full_boost(&mut mod_bytes[from..to], rgb) {
+                    Ok(0) => {}
+                    Ok(_) => movie_hits += 1,
+                    Err(err) => notes.push(format!("full boost colour not applied in {pkg_name}: {err}")),
+                }
+            }
+        }
+
+        if pkg_hits + movie_hits > 0 {
             let built = if replacements.is_empty() {
                 rebuild_upk_selective_chunks_to_vec(&orig_raw, &upk, &mod_bytes, &upk.key)?
             } else {
@@ -495,6 +562,7 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
             fs::write(&pkg_path, built).map_err(|e| e.to_string())?;
             modified_pkgs.push(pkg_name.to_string());
             total_sprites += pkg_hits;
+            total_movies += movie_hits;
         }
     }
 
@@ -502,15 +570,20 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
         return Err("Boost Meter packages (GFX_Hud_SF.upk) not found in CookedPCConsole.".into());
     }
     clear_rl_texture_cache();
-    Ok((
-        format!(
-            "Applied '{}' Boost Meter ({} sprites across {} packages)",
-            cfg.preset_name,
-            total_sprites,
-            modified_pkgs.len()
-        ),
-        modified_pkgs,
-    ))
+    let mut message = format!(
+        "Applied '{}' Boost Meter ({} sprites across {} packages)",
+        cfg.preset_name,
+        total_sprites,
+        modified_pkgs.len()
+    );
+    if total_movies > 0 {
+        message.push_str(", full boost colour set");
+    }
+    for n in notes {
+        message.push_str("; ");
+        message.push_str(&n);
+    }
+    Ok((message, modified_pkgs))
 }
 
 fn is_legacy_scorebug_tex(obj_low: &str) -> bool {
@@ -679,5 +752,5 @@ pub fn render_boost_meter_preview(cooked_dir: &Path, look: &BoostLook, fill: f32
             (n, s)
         })
         .collect();
-    Some(compose_boost_meter(&styled, fill.clamp(0.0, 1.0), size))
+    Some(compose_boost_meter(&styled, fill.clamp(0.0, 1.0), size, look.top_rgb.unwrap_or(TEAM_COLOUR_SAMPLE)))
 }

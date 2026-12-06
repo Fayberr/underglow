@@ -16,12 +16,13 @@ const DEFAULT: HudConfig = {
     stripes: true,
     shadow: true,
     snow: false,
+    top_rgb: [150, 255, 220],
   },
 };
 
 const COLORS: { key: keyof Pick<BoostLook, "start_rgb" | "end_rgb" | "ring_rgb" | "disc_rgb">; label: string; detail: string }[] = [
   { key: "start_rgb", label: "Fill start", detail: "Color at low boost" },
-  { key: "end_rgb", label: "Fill end", detail: "Color at full boost" },
+  { key: "end_rgb", label: "Fill end", detail: "Color at the top of the fill (80 boost)" },
   { key: "ring_rgb", label: "Ring", detail: "The outline around the meter" },
   { key: "disc_rgb", label: "Background", detail: "The disc behind the number" },
 ];
@@ -77,6 +78,24 @@ export function BoostPage() {
                   </span>
                 </label>
               ))}
+              <Toggle
+                checked={b.top_rgb === null}
+                onChange={(v) => set({ top_rgb: v ? null : b.end_rgb })}
+                title="Team color at full boost"
+                detail="Above 80 boost the game paints the top segments, the number's outline, the BOOST label and the glow in your team's color. Turn this off to pick your own."
+              />
+              {b.top_rgb && (
+                <label className="color-row">
+                  <span className="toggle-text">
+                    <b>Full boost</b>
+                    <span className="small">Top segments, number outline, BOOST label and glow above 80 boost</span>
+                  </span>
+                  <span className="row" style={{ gap: 8 }}>
+                    <span className="small num">{rgbHex(b.top_rgb).toUpperCase()}</span>
+                    <input type="color" className="color-input" value={rgbHex(b.top_rgb)} onChange={(e) => set({ top_rgb: hexRgb(e.target.value) })} />
+                  </span>
+                </label>
+              )}
               <label className="stack" style={{ gap: 6 }}>
                 <span className="row">
                   <b className="grow" style={{ fontSize: 13, fontWeight: 600 }}>Background opacity</b>
@@ -179,6 +198,9 @@ export function BoostMeter({ look, amount }: { look: BoostLook; amount: number }
   const c = 2 * Math.PI * r;
   const arc = (c * sweep) / 360;
   const filled = (arc * amount) / 100;
+  const mainFilled = Math.min(filled, arc * 0.8);
+  const topFilled = Math.max(0, filled - arc * 0.8);
+  const topColor = look.top_rgb ?? [235, 240, 255];
   const id = "bm";
   return (
     <svg viewBox="0 0 220 220" className="boost-stage" role="img" aria-label={`Boost meter at ${amount}`} style={{ position: "relative", zIndex: 1 }}>
@@ -204,7 +226,19 @@ export function BoostMeter({ look, amount }: { look: BoostLook; amount: number }
           fill="none"
           stroke={`url(#${id}-fill)`}
           strokeWidth="14"
-          strokeDasharray={`${filled} ${c}`}
+          strokeDasharray={`${mainFilled} ${c}`}
+          transform={`rotate(${start} 110 110)`}
+          style={{ transition: "stroke-dasharray 220ms var(--ease)" }}
+        />
+        <circle
+          cx="110"
+          cy="110"
+          r={r}
+          fill="none"
+          stroke={rgbHex(topColor)}
+          strokeWidth="14"
+          strokeDasharray={`${topFilled} ${c}`}
+          strokeDashoffset={-arc * 0.8}
           transform={`rotate(${start} 110 110)`}
           style={{ transition: "stroke-dasharray 220ms var(--ease)" }}
         />

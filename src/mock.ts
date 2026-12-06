@@ -55,6 +55,7 @@ let setup: Setup = {
       stripes: true,
       shadow: true,
       snow: false,
+      top_rgb: [150, 255, 220],
     },
   },
   pictures: [],
@@ -137,7 +138,7 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
           ["Crimson Pulse", [200, 20, 50], [255, 90, 110], [120, 20, 40], [16, 4, 6]],
         ].map(([n, a, b, c, d]) => ({
           preset_name: n as string,
-          boost: { start_rgb: a, end_rgb: b, ring_rgb: c, disc_rgb: d, disc_opacity: 0.85, stripes: true, shadow: true, snow: false },
+          boost: { start_rgb: a, end_rgb: b, ring_rgb: c, disc_rgb: d, disc_opacity: 0.85, stripes: true, shadow: true, snow: false, top_rgb: b },
         })),
         ballLooks: ["High-Contrast Pro", "OLED Stealth", "Cyber Mint", "Solar Gold"],
         skyLooks: ["Deep Space Starfield", "Aurora Borealis", "Neon Synth Sunset", "Crimson Nebula", "OLED Pitch Black"],

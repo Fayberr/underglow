@@ -103,6 +103,8 @@ export interface BoostLook {
   stripes: boolean;
   shadow: boolean;
   snow: boolean;
+  /** Color of the full boost part (boost 81 to 100). null = the game's team color. */
+  top_rgb: [number, number, number] | null;
 }
 
 export interface HudConfig {

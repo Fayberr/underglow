@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 
 mod decal_project;
 mod hud;
+mod hud_swf;
 mod sky;
 mod flags_loading;
 mod ball_presets;
