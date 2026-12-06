@@ -6,9 +6,9 @@
 - Match stats, an overlay with optional controller input, own sounds on goals, saves, demos, wins and losses, and an optional Discord status.
 - BakkesMod plugin and AlphaConsole pack management, presets shared as a code or a file.
 - Play offline starts the game without Easy Anti-Cheat with the setup applied. Play online starts it normally with original files. Restore originals puts every changed file back.
-- Early version 0.2.14: most features are not yet tested in a match.
+- Early version 0.2.15: most features are not yet tested in a match.
 
 ## Links
 
-- Download: https://github.com/Fayberr/underglow/releases/download/v0.2.14/Underglow_0.2.14_x64-setup.exe
+- Download: https://github.com/Fayberr/underglow/releases/download/v0.2.15/Underglow_0.2.15_x64-setup.exe
 - Source: https://github.com/Fayberr/underglow
