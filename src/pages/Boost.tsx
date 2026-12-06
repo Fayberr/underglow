@@ -20,17 +20,21 @@ const DEFAULT: HudConfig = {
   },
 };
 
-const COLORS: { key: keyof Pick<BoostLook, "start_rgb" | "end_rgb" | "ring_rgb" | "disc_rgb">; label: string; detail: string }[] = [
+const COLORS: { key: keyof Pick<BoostLook, "start_rgb" | "end_rgb" | "top_rgb" | "ring_rgb" | "disc_rgb">; label: string; detail: string }[] = [
   { key: "start_rgb", label: "Fill start", detail: "Color at low boost" },
   { key: "end_rgb", label: "Fill end", detail: "Color at the top of the fill (80 boost)" },
+  { key: "top_rgb", label: "Full boost", detail: "The top segments above 80 boost" },
   { key: "ring_rgb", label: "Ring", detail: "The outline around the meter" },
   { key: "disc_rgb", label: "Background", detail: "The disc behind the number" },
 ];
 
+/** Setups saved before the full boost color existed have none: it was the same as Fill end. */
+const withTop = (c: HudConfig): HudConfig => (c.boost.top_rgb ? c : { ...c, boost: { ...c.boost, top_rgb: c.boost.end_rgb } });
+
 export function BoostPage() {
   const { setup, updateSetup, editor, toast, setGlow, playButtons } = useApp();
-  const current = setup.hud;
-  const [cfg, setCfg] = useState<HudConfig>(current ?? editor?.hudPresets[0] ?? DEFAULT);
+  const current = setup.hud ? withTop(setup.hud) : null;
+  const [cfg, setCfg] = useState<HudConfig>(withTop(current ?? editor?.hudPresets[0] ?? DEFAULT));
   const [amount, setAmount] = useState(72);
   const b = cfg.boost;
   const changed = JSON.stringify(cfg) !== JSON.stringify(current);
@@ -56,7 +60,7 @@ export function BoostPage() {
             <h2 className="section-title">Presets</h2>
             <div className="chips">
               {(editor?.hudPresets.length ? editor.hudPresets : [DEFAULT]).map((p) => (
-                <button key={p.preset_name} className="chip" aria-pressed={cfg.preset_name === p.preset_name} onClick={() => setCfg(p)}>
+                <button key={p.preset_name} className="chip" aria-pressed={cfg.preset_name === p.preset_name} onClick={() => setCfg(withTop(p))}>
                   <span className="chip-dot" style={{ background: `linear-gradient(135deg, ${rgbHex(p.boost.start_rgb)}, ${rgbHex(p.boost.end_rgb)})` }} aria-hidden />
                   {p.preset_name}
                 </button>
@@ -66,36 +70,21 @@ export function BoostPage() {
           <div className="boost-form">
             <div className="section">
               <h2 className="section-title">Colors</h2>
-              {COLORS.map((c) => (
+              {COLORS.map((c) => {
+                const rgb = (c.key === "top_rgb" ? b.top_rgb : b[c.key]) ?? b.end_rgb;
+                return (
                 <label className="color-row" key={c.key}>
                   <span className="toggle-text">
                     <b>{c.label}</b>
                     <span className="small">{c.detail}</span>
                   </span>
                   <span className="row" style={{ gap: 8 }}>
-                    <span className="small num">{rgbHex(b[c.key]).toUpperCase()}</span>
-                    <input type="color" className="color-input" value={rgbHex(b[c.key])} onChange={(e) => set({ [c.key]: hexRgb(e.target.value) })} />
+                    <span className="small num">{rgbHex(rgb).toUpperCase()}</span>
+                    <input type="color" className="color-input" value={rgbHex(rgb)} onChange={(e) => set({ [c.key]: hexRgb(e.target.value) })} />
                   </span>
                 </label>
-              ))}
-              <Toggle
-                checked={b.top_rgb === null}
-                onChange={(v) => set({ top_rgb: v ? null : b.end_rgb })}
-                title="Team color at full boost"
-                detail="Above 80 boost the game paints the top segments in your team's color. Turn this off to pick your own. The number's outline and the BOOST label stay in the team color."
-              />
-              {b.top_rgb && (
-                <label className="color-row">
-                  <span className="toggle-text">
-                    <b>Full boost</b>
-                    <span className="small">The top segments above 80 boost</span>
-                  </span>
-                  <span className="row" style={{ gap: 8 }}>
-                    <span className="small num">{rgbHex(b.top_rgb).toUpperCase()}</span>
-                    <input type="color" className="color-input" value={rgbHex(b.top_rgb)} onChange={(e) => set({ top_rgb: hexRgb(e.target.value) })} />
-                  </span>
-                </label>
-              )}
+                );
+              })}
               <label className="stack" style={{ gap: 6 }}>
                 <span className="row">
                   <b className="grow" style={{ fontSize: 13, fontWeight: 600 }}>Background opacity</b>
@@ -200,7 +189,7 @@ export function BoostMeter({ look, amount }: { look: BoostLook; amount: number }
   const filled = (arc * amount) / 100;
   const mainFilled = Math.min(filled, arc * 0.8);
   const topFilled = Math.max(0, filled - arc * 0.8);
-  const topColor = look.top_rgb ?? [235, 240, 255];
+  const topColor = look.top_rgb ?? look.end_rgb;
   const id = "bm";
   return (
     <svg viewBox="0 0 220 220" className="boost-stage" role="img" aria-label={`Boost meter at ${amount}`} style={{ position: "relative", zIndex: 1 }}>

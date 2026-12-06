@@ -23,11 +23,17 @@ pub struct BoostLook {
     pub stripes: bool,
     pub shadow: bool,
     pub snow: bool,
-    /// Colour of the top segments (boost 81 to 100). `None` keeps the game's own team colour there. The number's outline,
-    /// the BOOST label and the glow behind the meter stay in the team colour either way (the game's script sets those).
-    /// Missing in older saved setups, so it reads as `None`.
+    /// Colour of the top segments (boost 81 to 100). Missing (older saved setups) means the same as `end_rgb`. The number's
+    /// outline and the BOOST label stay in the team colour (the game's script sets those).
     #[serde(default)]
     pub top_rgb: Option<[u8; 3]>,
+}
+
+impl BoostLook {
+    /// The colour the top segments get.
+    pub fn top_colour(&self) -> [u8; 3] {
+        self.top_rgb.unwrap_or(self.end_rgb)
+    }
 }
 
 impl Default for BoostLook {
@@ -215,10 +221,10 @@ pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, tint_orig: Option<&Rg
     let half = w.min(h) as f32 * 0.5;
     let opacity = look.disc_opacity.clamp(0.05, 1.0);
     // The top segments (boost 81 to 100) live in the tintable picture, which the game always paints in the team colour.
-    // With a chosen colour we draw them into the fill picture instead (the game draws it exactly as it is) and hide the
-    // tintable one. Both pictures are the same size and are cut by the same shapes, so the pixels line up.
-    let top_pic = match (look.top_rgb, tint_orig, role.ends_with("fill")) {
-        (Some(_), Some(im), true) => Some(if im.dimensions() == (w, h) { im.clone() } else { imageops::resize(im, w, h, FilterType::Lanczos3) }),
+    // So we draw them into the fill picture instead (the game draws it exactly as it is) and hide the tintable one.
+    // Both pictures are the same size and are cut by the same shapes, so the pixels line up.
+    let top_pic = match (tint_orig, role.ends_with("fill")) {
+        (Some(im), true) => Some(if im.dimensions() == (w, h) { im.clone() } else { imageops::resize(im, w, h, FilterType::Lanczos3) }),
         _ => None,
     };
     RgbaImage::from_fn(w, h, |x, y| {
@@ -263,11 +269,8 @@ pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, tint_orig: Option<&Rg
             return out(c, (a / 191.0 * 255.0 * opacity).min(255.0));
         }
         if role.contains("tintable") {
-            // Team colour (no choice made): the game's own picture. A chosen colour: hidden, the fill picture draws it.
-            return match look.top_rgb {
-                Some(_) => Rgba([0, 0, 0, 0]),
-                None => out([pr, pg, pb], pa),
-            };
+            // Hidden: the fill picture draws the top segments (see above).
+            return Rgba([0, 0, 0, 0]);
         }
         // Fill pieces. Where along the arc: bottom 0, left 0.5, top 1.
         let ang = dy.atan2(dx).to_degrees();
@@ -280,10 +283,7 @@ pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, tint_orig: Option<&Rg
         } else {
             1.0
         };
-        let grad = match (from_top, look.top_rgb) {
-            (true, Some(c)) => c.map(f32::from),
-            _ => lerp_rgb(look.start_rgb, look.end_rgb, t),
-        };
+        let grad = if from_top { look.top_colour().map(f32::from) } else { lerp_rgb(look.start_rgb, look.end_rgb, t) };
         if !from_top && sat < 0.12 && lum > 0.85 && role.ends_with("fill") && !(0.66..=0.9).contains(&r) {
             // The thin white line and end caps drawn with the fill.
             return out(look.ring_rgb.map(f32::from), pa);
@@ -307,45 +307,18 @@ pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, tint_orig: Option<&Rg
     })
 }
 
-/// What the game adds to the full boost segments when no colour is chosen: a team blue measured from an in-game screenshot
-/// (the real colour is the player's team colour).
-pub const TEAM_COLOUR_SAMPLE: [u8; 3] = [40, 84, 227];
-
-/// The game's meter put together from the styled pieces, at `amount` (boost 0 to 1), for checking the look. The left side
-/// (the fill picture) covers boost 0 to 80 from the bottom up to the top; the tintable picture is boost 81 to 100 from the
-/// top round to the right, and the game adds `add_rgb` (chosen colour or team colour) on top of it.
-pub fn compose_boost_meter(pieces: &[(String, RgbaImage)], amount: f32, size: u32, add_rgb: [u8; 3]) -> RgbaImage {
+/// The game's meter put together from the styled pieces, at `amount` (boost 0 to 1), for checking the look. The fill picture
+/// covers boost 0 to 80 from the bottom up to the top, then 81 to 100 from the top round to the right.
+pub fn compose_boost_meter(pieces: &[(String, RgbaImage)], amount: f32, size: u32) -> RgbaImage {
     let mut canvas = RgbaImage::from_pixel(size, size, Rgba([0, 0, 0, 0]));
     let find = |n: &str| pieces.iter().find(|(k, _)| k == n).map(|(_, im)| imageops::resize(im, size, size, FilterType::Triangle));
     let c = size as f32 * 0.5;
-    for name in ["boostmeter_glow", "boostmeter_background", "boostmeter_fill", "boostmeter_filltintableportion"] {
+    for name in ["boostmeter_glow", "boostmeter_background", "boostmeter_fill"] {
         let Some(mut im) = find(name) else { continue };
-        if name.ends_with("filltintableportion") {
-            // Visible parts: from the top clockwise, as far as the boost above 80 reaches.
-            let angle = |x: u32, y: u32| (y as f32 + 0.5 - c).atan2(x as f32 + 0.5 - c).to_degrees();
-            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-            for (x, y, p) in im.enumerate_pixels() {
-                if p.0[3] > 20 {
-                    let a = angle(x, y);
-                    lo = lo.min(a);
-                    hi = hi.max(a);
-                }
-            }
-            let reach = ((amount - 0.8) / 0.2).clamp(0.0, 1.0);
-            for (x, y, p) in im.enumerate_pixels_mut() {
-                let u = if hi > lo { (angle(x, y) - lo) / (hi - lo) } else { 0.0 };
-                if u > reach + 1e-4 {
-                    p.0[3] = 0;
-                } else {
-                    for i in 0..3 {
-                        p.0[i] = (p.0[i] as u16 + add_rgb[i] as u16).min(255) as u8;
-                    }
-                }
-            }
-        } else if name == "boostmeter_fill" {
+        if name == "boostmeter_fill" {
             let ang_at = |x: u32, y: u32| (y as f32 + 0.5 - c).atan2(x as f32 + 0.5 - c).to_degrees();
             let radius = |x: u32, y: u32| (((x as f32 + 0.5 - c).powi(2) + (y as f32 + 0.5 - c).powi(2)).sqrt()) / c;
-            // A chosen full boost colour is drawn into this picture's upper right (ring of the segments): span of those pixels.
+            // The top segments are drawn into this picture's upper right (ring of the segments): span of those pixels.
             let upper_right = |a: f32| a > -90.0 && a < 0.0;
             let (mut lo, mut hi) = (f32::MAX, f32::MIN);
             for (x, y, p) in im.enumerate_pixels() {
@@ -772,5 +745,55 @@ pub fn render_boost_meter_preview(cooked_dir: &Path, look: &BoostLook, fill: f32
             (n, s)
         })
         .collect();
-    Some(compose_boost_meter(&styled, fill.clamp(0.0, 1.0), size, TEAM_COLOUR_SAMPLE))
+    Some(compose_boost_meter(&styled, fill.clamp(0.0, 1.0), size))
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+
+    #[test]
+    fn a_setup_without_a_top_colour_uses_fill_end() {
+        // Saved before the full boost colour existed.
+        let look: BoostLook = serde_json::from_str(
+            r#"{"start_rgb":[1,2,3],"end_rgb":[4,5,6],"ring_rgb":[0,0,0],"disc_rgb":[0,0,0],"disc_opacity":0.5,"stripes":false,"shadow":false,"snow":false}"#,
+        )
+        .unwrap();
+        assert_eq!(look.top_rgb, None);
+        assert_eq!(look.top_colour(), [4, 5, 6]);
+        let chosen = BoostLook { top_rgb: Some([9, 8, 7]), ..look };
+        assert_eq!(chosen.top_colour(), [9, 8, 7]);
+    }
+
+    /// A fill picture with only a left half and a tintable picture with segments in the upper right, like the game's.
+    fn pictures() -> (RgbaImage, RgbaImage) {
+        let fill = RgbaImage::from_fn(256, 256, |x, y| if x < 100 && (80..180).contains(&y) { Rgba([240, 190, 90, 255]) } else { Rgba([0, 0, 0, 0]) });
+        let tint = RgbaImage::from_fn(256, 256, |x, y| if (150..210).contains(&x) && (30..80).contains(&y) { Rgba([236, 235, 236, 255]) } else { Rgba([0, 0, 0, 0]) });
+        (fill, tint)
+    }
+
+    #[test]
+    fn top_segments_are_drawn_into_the_fill_picture_in_the_chosen_colour() {
+        let (fill, tint) = pictures();
+        let look = BoostLook { top_rgb: Some([255, 0, 0]), ..BoostLook::default() };
+        let out = style_boost_sprite(Some(&fill), Some(&tint), 256, 256, "boostmeter_fill", &look);
+        let seg = out.get_pixel(180, 50).0;
+        assert_eq!(seg[3], 255, "the segment is opaque");
+        assert!(seg[0] > 200 && seg[1] < 90 && seg[2] < 90, "segment is red, got {seg:?}");
+        // The left side keeps the gradient colours, not the top colour.
+        let left = out.get_pixel(50, 130).0;
+        assert!(left[3] > 0 && !(left[0] > 200 && left[1] < 90 && left[2] < 90), "left side is not the top colour: {left:?}");
+        // Nothing appears where neither picture has anything.
+        assert_eq!(out.get_pixel(200, 200).0[3], 0);
+    }
+
+    #[test]
+    fn the_team_coloured_picture_is_always_hidden() {
+        let (_, tint) = pictures();
+        for top in [None, Some([255, 0, 0])] {
+            let look = BoostLook { top_rgb: top, ..BoostLook::default() };
+            let out = style_boost_sprite(Some(&tint), Some(&tint), 256, 256, "boostmeter_filltintableportion", &look);
+            assert!(out.pixels().all(|p| p.0[3] == 0));
+        }
+    }
 }
