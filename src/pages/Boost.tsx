@@ -82,13 +82,13 @@ export function BoostPage() {
                 checked={b.top_rgb === null}
                 onChange={(v) => set({ top_rgb: v ? null : b.end_rgb })}
                 title="Team color at full boost"
-                detail="Above 80 boost the game paints the top segments, the number's outline, the BOOST label and the glow in your team's color. Turn this off to pick your own."
+                detail="Above 80 boost the game paints the top segments in your team's color. Turn this off to pick your own. The number's outline and the BOOST label stay in the team color."
               />
               {b.top_rgb && (
                 <label className="color-row">
                   <span className="toggle-text">
                     <b>Full boost</b>
-                    <span className="small">Top segments, number outline, BOOST label and glow above 80 boost</span>
+                    <span className="small">The top segments above 80 boost</span>
                   </span>
                   <span className="row" style={{ gap: 8 }}>
                     <span className="small num">{rgbHex(b.top_rgb).toUpperCase()}</span>

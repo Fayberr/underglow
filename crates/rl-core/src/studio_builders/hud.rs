@@ -23,8 +23,9 @@ pub struct BoostLook {
     pub stripes: bool,
     pub shadow: bool,
     pub snow: bool,
-    /// Colour of the full boost part (boost 81 to 100: the top segments, the number's outline, the BOOST label and the
-    /// glow). `None` keeps the game's own team colour there. Missing in older saved setups, so it reads as `None`.
+    /// Colour of the top segments (boost 81 to 100). `None` keeps the game's own team colour there. The number's outline,
+    /// the BOOST label and the glow behind the meter stay in the team colour either way (the game's script sets those).
+    /// Missing in older saved setups, so it reads as `None`.
     #[serde(default)]
     pub top_rgb: Option<[u8; 3]>,
 }
@@ -193,7 +194,7 @@ fn lerp_rgb(a: [u8; 3], b: [u8; 3], t: f32) -> [f32; 3] {
 
 /// Recolours one of the game's own boost meter pictures. Its shapes, segment gaps, tick marks and soft shadows stay;
 /// only the colours change. The fill runs from `start_rgb` at empty (bottom) round the left to `end_rgb` at full (top).
-pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, w: u32, h: u32, role: &str, look: &BoostLook) -> RgbaImage {
+pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, tint_orig: Option<&RgbaImage>, w: u32, h: u32, role: &str, look: &BoostLook) -> RgbaImage {
     let base = orig
         .map(|im| if im.dimensions() == (w, h) { im.clone() } else { imageops::resize(im, w, h, FilterType::Lanczos3) })
         .unwrap_or_else(|| {
@@ -213,12 +214,27 @@ pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, w: u32, h: u32, role:
     let (cx, cy) = (w as f32 * 0.5, h as f32 * 0.5);
     let half = w.min(h) as f32 * 0.5;
     let opacity = look.disc_opacity.clamp(0.05, 1.0);
+    // The top segments (boost 81 to 100) live in the tintable picture, which the game always paints in the team colour.
+    // With a chosen colour we draw them into the fill picture instead (the game draws it exactly as it is) and hide the
+    // tintable one. Both pictures are the same size and are cut by the same shapes, so the pixels line up.
+    let top_pic = match (look.top_rgb, tint_orig, role.ends_with("fill")) {
+        (Some(_), Some(im), true) => Some(if im.dimensions() == (w, h) { im.clone() } else { imageops::resize(im, w, h, FilterType::Lanczos3) }),
+        _ => None,
+    };
     RgbaImage::from_fn(w, h, |x, y| {
-        let p = base.get_pixel(x, y).0;
+        let mut p = base.get_pixel(x, y).0;
+        let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+        let mut from_top = false;
+        if let Some(tp) = &top_pic {
+            let t = tp.get_pixel(x, y).0;
+            if dx > 0.0 && dy < 0.0 && t[3] > 0 {
+                p = t;
+                from_top = true;
+            }
+        }
         if p[3] == 0 {
             return Rgba([0, 0, 0, 0]);
         }
-        let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
         let r = (dx * dx + dy * dy).sqrt() / half;
         let [pr, pg, pb, pa] = p.map(f32::from);
         let lum = (0.299 * pr + 0.587 * pg + 0.114 * pb) / 255.0;
@@ -247,11 +263,9 @@ pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, w: u32, h: u32, role:
             return out(c, (a / 191.0 * 255.0 * opacity).min(255.0));
         }
         if role.contains("tintable") {
-            // The top segments (boost 81 to 100). The game adds a colour on top of this picture: our chosen one (patched
-            // in by `hud_swf`) or the team colour. So with a chosen colour the picture is black and the segments come
-            // out as exactly that colour; without one it stays the game's own picture.
+            // Team colour (no choice made): the game's own picture. A chosen colour: hidden, the fill picture draws it.
             return match look.top_rgb {
-                Some(_) => out([0.0, 0.0, 0.0], pa),
+                Some(_) => Rgba([0, 0, 0, 0]),
                 None => out([pr, pg, pb], pa),
             };
         }
@@ -266,8 +280,11 @@ pub(super) fn style_boost_sprite(orig: Option<&RgbaImage>, w: u32, h: u32, role:
         } else {
             1.0
         };
-        let grad = lerp_rgb(look.start_rgb, look.end_rgb, t);
-        if sat < 0.12 && lum > 0.85 && role.ends_with("fill") && !(0.66..=0.9).contains(&r) {
+        let grad = match (from_top, look.top_rgb) {
+            (true, Some(c)) => c.map(f32::from),
+            _ => lerp_rgb(look.start_rgb, look.end_rgb, t),
+        };
+        if !from_top && sat < 0.12 && lum > 0.85 && role.ends_with("fill") && !(0.66..=0.9).contains(&r) {
             // The thin white line and end caps drawn with the fill.
             return out(look.ring_rgb.map(f32::from), pa);
         }
@@ -326,12 +343,31 @@ pub fn compose_boost_meter(pieces: &[(String, RgbaImage)], amount: f32, size: u3
                 }
             }
         } else if name == "boostmeter_fill" {
+            let ang_at = |x: u32, y: u32| (y as f32 + 0.5 - c).atan2(x as f32 + 0.5 - c).to_degrees();
+            let radius = |x: u32, y: u32| (((x as f32 + 0.5 - c).powi(2) + (y as f32 + 0.5 - c).powi(2)).sqrt()) / c;
+            // A chosen full boost colour is drawn into this picture's upper right (ring of the segments): span of those pixels.
+            let upper_right = |a: f32| a > -90.0 && a < 0.0;
+            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+            for (x, y, p) in im.enumerate_pixels() {
+                let (a, r) = (ang_at(x, y), radius(x, y));
+                if p.0[3] > 20 && upper_right(a) && (0.55..0.95).contains(&r) {
+                    lo = lo.min(a);
+                    hi = hi.max(a);
+                }
+            }
+            let reach = ((amount - 0.8) / 0.2).clamp(0.0, 1.0);
             for (x, y, p) in im.enumerate_pixels_mut() {
-                let ang = (y as f32 + 0.5 - c).atan2(x as f32 + 0.5 - c).to_degrees();
-                let r = (((x as f32 + 0.5 - c).powi(2) + (y as f32 + 0.5 - c).powi(2)).sqrt()) / c;
-                // Along the arc: bottom 0, left 0.5, top 1 (that is boost 80). The right half only holds the end cap of a full meter.
+                let (ang, r) = (ang_at(x, y), radius(x, y));
+                // Along the arc: bottom 0, left 0.5, top 1 (that is boost 80).
                 let t = if (90.0..=180.0).contains(&ang) { (ang - 90.0) / 180.0 } else if ang <= -90.0 { (ang + 270.0) / 180.0 } else { 2.0 };
-                let shown = if t <= 1.0 { t * 0.8 <= amount } else { amount >= 0.995 };
+                let shown = if t <= 1.0 {
+                    t * 0.8 <= amount
+                } else if upper_right(ang) && (0.55..0.95).contains(&r) {
+                    amount > 0.8 && hi > lo && (ang - lo) / (hi - lo) <= reach + 1e-4
+                } else {
+                    // The end cap line of a full meter.
+                    amount >= 0.995
+                };
                 if !shown && r > 0.4 {
                     p.0[3] = 0;
                 }
@@ -477,8 +513,6 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
 
     let mut modified_pkgs = Vec::new();
     let mut total_sprites = 0usize;
-    let mut total_movies = 0usize;
-    let mut notes: Vec<String> = Vec::new();
 
     for &pkg_name in &HUD_PACKAGES {
         let pkg_path = cooked_dir.join(pkg_name);
@@ -492,6 +526,12 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
         let mut replacements = Vec::new();
         let mut added_names = Vec::new();
         let mut pkg_hits = 0usize;
+        // The game's tintable picture, needed to draw the top segments into the fill picture.
+        let tint_orig = upk.exports.iter().enumerate().find_map(|(i, e)| {
+            (upk.export_class_name(e) == "Texture2D" && upk.resolve_name(e.object_name).eq_ignore_ascii_case("boostmeter_filltintableportion"))
+                .then(|| decode_texture2d_export(&upk, i, Some(cooked_dir)))
+                .flatten()
+        });
 
         for (idx, exp) in upk.exports.iter().enumerate() {
             if upk.export_class_name(exp) != "Texture2D" {
@@ -507,7 +547,7 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
             ) {
                 let (tw, th) = read_tex2d_native_dims(&upk, idx);
                 let orig_im = decode_texture2d_export(&upk, idx, Some(cooked_dir));
-                let styled = style_boost_sprite(orig_im.as_ref(), tw, th, &obj_low, &cfg.boost);
+                let styled = style_boost_sprite(orig_im.as_ref(), tint_orig.as_ref(), tw, th, &obj_low, &cfg.boost);
                 if patch_single_inline_mip_in_place(&upk, idx, &mut mod_bytes, &styled).is_ok() {
                     pkg_hits += 1;
                 } else {
@@ -527,23 +567,7 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
             }
         }
 
-        // The full boost colour lives in the HUD movie's script, not in a picture (see `hud_swf`).
-        let mut movie_hits = 0usize;
-        if let Some(rgb) = cfg.boost.top_rgb {
-            for exp in upk.exports.iter().filter(|e| upk.export_class_name(e) == "SwfMovie") {
-                let (from, to) = (exp.serial_offset, exp.serial_offset + exp.serial_size);
-                if to > mod_bytes.len() {
-                    continue;
-                }
-                match super::hud_swf::recolour_full_boost(&mut mod_bytes[from..to], rgb) {
-                    Ok(0) => {}
-                    Ok(_) => movie_hits += 1,
-                    Err(err) => notes.push(format!("full boost colour not applied in {pkg_name}: {err}")),
-                }
-            }
-        }
-
-        if pkg_hits + movie_hits > 0 {
+        if pkg_hits > 0 {
             let built = if replacements.is_empty() {
                 rebuild_upk_selective_chunks_to_vec(&orig_raw, &upk, &mod_bytes, &upk.key)?
             } else {
@@ -562,7 +586,6 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
             fs::write(&pkg_path, built).map_err(|e| e.to_string())?;
             modified_pkgs.push(pkg_name.to_string());
             total_sprites += pkg_hits;
-            total_movies += movie_hits;
         }
     }
 
@@ -570,20 +593,15 @@ pub fn build_custom_hud(cooked_dir: &Path, cfg: &HudStudioConfig) -> Result<(Str
         return Err("Boost Meter packages (GFX_Hud_SF.upk) not found in CookedPCConsole.".into());
     }
     clear_rl_texture_cache();
-    let mut message = format!(
-        "Applied '{}' Boost Meter ({} sprites across {} packages)",
-        cfg.preset_name,
-        total_sprites,
-        modified_pkgs.len()
-    );
-    if total_movies > 0 {
-        message.push_str(", full boost colour set");
-    }
-    for n in notes {
-        message.push_str("; ");
-        message.push_str(&n);
-    }
-    Ok((message, modified_pkgs))
+    Ok((
+        format!(
+            "Applied '{}' Boost Meter ({} sprites across {} packages)",
+            cfg.preset_name,
+            total_sprites,
+            modified_pkgs.len()
+        ),
+        modified_pkgs,
+    ))
 }
 
 fn is_legacy_scorebug_tex(obj_low: &str) -> bool {
@@ -704,8 +722,8 @@ pub fn reset_custom_hud(cooked_dir: &Path) -> Vec<String> {
 }
 
 /// For previews outside this crate.
-pub fn style_boost_sprite_pub(orig: Option<&RgbaImage>, w: u32, h: u32, role: &str, look: &BoostLook) -> RgbaImage {
-    style_boost_sprite(orig, w, h, role, look)
+pub fn style_boost_sprite_pub(orig: Option<&RgbaImage>, tint_orig: Option<&RgbaImage>, w: u32, h: u32, role: &str, look: &BoostLook) -> RgbaImage {
+    style_boost_sprite(orig, tint_orig, w, h, role, look)
 }
 
 const METER_PIECES: [&str; 4] = ["boostmeter_background", "boostmeter_fill", "boostmeter_filltintableportion", "boostmeter_glow"];
@@ -744,13 +762,15 @@ fn meter_originals(cooked_dir: &Path) -> Option<Vec<(String, RgbaImage)>> {
 
 /// The meter as the game will draw it with `look`, at `fill` (0 to 1), from the player's own game files.
 pub fn render_boost_meter_preview(cooked_dir: &Path, look: &BoostLook, fill: f32, size: u32) -> Option<RgbaImage> {
-    let styled: Vec<(String, RgbaImage)> = meter_originals(cooked_dir)?
+    let originals = meter_originals(cooked_dir)?;
+    let tint = originals.iter().find(|(n, _)| n.ends_with("filltintableportion")).map(|(_, im)| im.clone());
+    let styled: Vec<(String, RgbaImage)> = originals
         .into_iter()
         .map(|(n, im)| {
             let (w, h) = im.dimensions();
-            let s = style_boost_sprite(Some(&im), w, h, &n, look);
+            let s = style_boost_sprite(Some(&im), tint.as_ref(), w, h, &n, look);
             (n, s)
         })
         .collect();
-    Some(compose_boost_meter(&styled, fill.clamp(0.0, 1.0), size, look.top_rgb.unwrap_or(TEAM_COLOUR_SAMPLE)))
+    Some(compose_boost_meter(&styled, fill.clamp(0.0, 1.0), size, TEAM_COLOUR_SAMPLE))
 }
