@@ -1,7 +1,6 @@
 # Underglow website
 
-The page at https://underglow.fayber.dev. Vite with plain TypeScript, no framework, Archivo served from the
-site itself, no tracking and no cookies.
+The page at https://underglow.fayber.dev. Vite with plain TypeScript, no framework, and Archivo served from the site itself.
 
 ```sh
 npm ci
@@ -30,3 +29,14 @@ motion the camera jumps between still views.
 
 Hosting: nginx on the Oracle VPS serves `/var/www/underglow` with `deploy/nginx.conf`, reached through the
 Cloudflare tunnel (proxied CNAME `underglow`). Reinstall the vhost only when that file changes.
+
+## Traffic counts
+
+The [private Playground report](https://playground.fayber.dev/p/site-traffic/) shows daily page requests and
+installer link requests. The production build points the visible installer links at `/get/v<version>`.
+nginx counts the request and redirects to the matching GitHub release. Update feeds and preview links go directly
+to GitHub. Counts cover the redirect, since GitHub handles the transfer after that.
+
+The nginx traffic log in `/var/log/site-traffic/underglow.log` records only time, event type and path. Create
+`/var/log/site-traffic` before installing the vhost. The Playground deployment documents report generation
+and log rotation.
