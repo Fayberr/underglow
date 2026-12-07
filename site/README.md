@@ -37,6 +37,7 @@ installer link requests. The production build points the visible installer links
 nginx counts the request and redirects to the matching GitHub release. Update feeds and preview links go directly
 to GitHub. Counts cover the redirect, since GitHub handles the transfer after that.
 
-The nginx traffic log in `/var/log/site-traffic/underglow.log` records only time, event type and path. Create
-`/var/log/site-traffic` before installing the vhost. The Playground deployment documents report generation
+The nginx traffic log in `/var/log/site-traffic/underglow.log` records time, event type, path and IP address.
+nginx uses Cloudflare's visitor address for requests from the local tunnel and the connecting address otherwise.
+Create `/var/log/site-traffic` before installing the vhost. The Playground deployment documents report generation
 and log rotation.
