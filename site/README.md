@@ -32,7 +32,7 @@ Cloudflare tunnel (proxied CNAME `underglow`). Reinstall the vhost only when tha
 
 ## Traffic counts
 
-The [private Playground report](https://playground.fayber.dev/p/site-traffic/) shows daily page requests and
+The server-side report at `/var/lib/site-traffic/report.txt` shows daily page requests and
 installer link requests. The production build points the visible installer links at `/get/v<version>`.
 nginx counts the request and redirects to the matching GitHub release. Update feeds and preview links go directly
 to GitHub. Counts cover the redirect, since GitHub handles the transfer after that.
