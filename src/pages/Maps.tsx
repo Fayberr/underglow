@@ -159,7 +159,7 @@ export function MapsPage() {
           {tab === "look" ? (
             <>
               <p className="small" style={{ marginTop: 0, maxWidth: 640 }}>
-                Pick the surroundings (stadium and scenery) and the arena you play in (pitch, walls and goals) from different maps. This changes every normal-size map and the ball plays the same as before. New and experimental: a mix can leave stray pieces or stop the game from loading a map. Restore originals undoes it.
+                Mix stadium scenery and pitch details from different maps. Collision and scoring use the original map. Some animated or glass pieces keep their original look. Try your setup in Free Play first.
               </p>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 28, alignItems: "start" }}>
                 <div className="section">

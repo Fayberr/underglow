@@ -14,11 +14,11 @@ use rl_swapper::custom_studio::{
     inject_alphaconsole_decal_with_options, inject_custom_banner, inject_custom_pfp, AlphaConsoleBallPack,
     AlphaConsoleDecalPack,
 };
-use rl_swapper::map_editor::{apply_arena_look_everywhere, arena_look_targets, list_arena_looks};
+use rl_swapper::map_editor::apply_arena_visuals;
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
-    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect, put_arena_into_maps,
+    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect,
     HudStudioConfig, RL_FLAG_ASPECT,
 };
 use rl_swapper::upk_engine::{
@@ -438,13 +438,11 @@ pub fn apply_picture(install: &Install, journal: &mut Journal, catalog: &[Catalo
     })
 }
 
-/// `arena`: the surroundings put over the standard maps afterwards; those maps are left out, as they get overwritten.
-pub fn apply_sky(install: &Install, journal: &mut Journal, op: &SkyOp, arena: Option<&ArenaLookOp>) -> OpResult {
+pub fn apply_sky(install: &Install, journal: &mut Journal, op: &SkyOp) -> OpResult {
     run_op(install, journal, "Sky on every map", || {
         let img = assets::load(&op.image)?;
-        let skip = arena.map(|a| arena_look_targets(&install.cooked, &a.file)).unwrap_or_default();
         let (done, failed) =
-            inject_sky_everywhere(&install.cooked, &img, op.brightness.clamp(0.2, 2.5), op.hide_clouds, &skip)?;
+            inject_sky_everywhere(&install.cooked, &img, op.brightness.clamp(0.2, 2.5), op.hide_clouds, &[])?;
         for f in &failed {
             crate::paths::log(&format!("sky skipped: {f}"));
         }
@@ -455,55 +453,36 @@ pub fn apply_sky(install: &Install, journal: &mut Journal, op: &SkyOp, arena: Op
     })
 }
 
-pub fn apply_arena_look(install: &Install, journal: &mut Journal, op: &ArenaLookOp) -> OpResult {
-    let label = format!("Every arena looks like {}", op.name);
-    run_op(install, journal, &label, || {
-        // The engine only takes names from its own table of arenas, never other text from a preset.
-        let (done, failed) = apply_arena_look_everywhere(&install.cooked, &op.file)?;
-        for f in &failed {
-            crate::paths::log(&format!("arena look skipped: {f}"));
-        }
-        Ok(match failed.len() {
-            0 => format!("{} on {done} arenas", op.name),
-            n => format!("{} on {done} arenas, {n} could not change", op.name),
-        })
-    })
-}
-
 /// Setups from 0.2.18 name an arena by its own file (`CS_Field`); the map's main file is what counts now.
 fn arena_source(file: &str) -> String {
-    if file.eq_ignore_ascii_case("Mall_Field") {
+    let lower = file.to_ascii_lowercase();
+    let stem = lower.strip_suffix(".upk").unwrap_or(&lower);
+    if stem == "mall_field" {
         return "Mall_Day_P.upk".into();
     }
-    match file.to_ascii_lowercase().strip_suffix("_field") {
+    match stem.strip_suffix("_field") {
         Some(map) => format!("{map}_p.upk"),
         None => file.into(),
     }
 }
 
-/// Puts the chosen arena into the chosen surroundings, or into every standard-size map when none are chosen.
-pub fn apply_cage(install: &Install, journal: &mut Journal, op: &ArenaLookOp, surroundings: Option<&ArenaLookOp>) -> OpResult {
-    let label = format!("Arena from {}", op.name);
-    run_op(install, journal, &label, || {
-        // Only file names found in the game folder reach the engine, never other text from a preset.
-        let all: Vec<String> = list_arena_looks(&install.cooked).into_iter().map(|(_, file)| file).collect();
-        let wanted = arena_source(&op.file);
-        let source = all
-            .iter()
-            .find(|file| file.eq_ignore_ascii_case(&wanted))
-            .ok_or_else(|| format!("The {} arena is not in your game folder", op.name))?;
-        let maps: Vec<String> =
-            all.iter().filter(|file| surroundings.is_none_or(|s| s.file.eq_ignore_ascii_case(file))).cloned().collect();
-        if maps.is_empty() {
-            return Err("The chosen surroundings are not in your game folder".into());
-        }
-        let (done, failed) = put_arena_into_maps(&install.cooked, source, &maps)?;
+fn apply_map_appearance(
+    install: &Install,
+    journal: &mut Journal,
+    surroundings: Option<&ArenaLookOp>,
+    pitch: Option<&ArenaLookOp>,
+) -> OpResult {
+    run_op(install, journal, "Surroundings and arena", || {
+        let pitch = pitch.map(|op| arena_source(&op.file));
+        let (done, failed) = apply_arena_visuals(
+            &install.cooked, surroundings.map(|op| op.file.as_str()), pitch.as_deref(),
+        )?;
         for f in &failed {
-            crate::paths::log(&format!("arena skipped: {f}"));
+            crate::paths::log(&format!("arena visuals skipped: {f}"));
         }
         Ok(match failed.len() {
-            0 => format!("{} arena in {done} maps", op.name),
-            n => format!("{} arena in {done} maps, {n} files could not change", op.name),
+            0 => format!("Updated arena visuals on {done} maps"),
+            n => format!("Updated arena visuals on {done} maps, {n} files could not change"),
         })
     })
 }
@@ -570,21 +549,13 @@ fn plan<'a>(install: &'a Install, catalog: &'a [CatalogItem], setup: &'a Setup) 
     for p in &setup.pictures {
         add(format!("picture:{}", p.item_id), json(p), Box::new(move |j| apply_picture(install, j, catalog, p)));
     }
-    let arena = setup.arena_look.as_ref();
-    let sky = setup.sky();
-    if let Some(sky) = sky {
-        add("sky".into(), json(&(sky, arena)), Box::new(move |j| apply_sky(install, j, sky, arena)));
+    if let Some(sky) = setup.sky() {
+        add("sky".into(), json(sky), Box::new(move |j| apply_sky(install, j, sky)));
     }
-    // After the sky: the chosen arena goes into the surroundings, and those then go over the other maps as they are, so
-    // sky and arena come along.
-    if let Some(c) = &setup.cage {
-        add("cage".into(), json(&(c, arena)), Box::new(move |j| apply_cage(install, j, c, arena)));
-    }
-    if let Some(a) = arena {
-        // It copies the surroundings map as sky and arena left it, so it depends on both, not only on its own choice.
-        // (The only part reading another part's output; parts that share written files are handled by the files.)
-        let reads = json(&(a, sky, &setup.cage));
-        add("arena".into(), reads, Box::new(move |j| apply_arena_look(install, j, a)));
+    let surroundings = setup.arena_look.as_ref();
+    let pitch = setup.cage.as_ref().or(surroundings);
+    if surroundings.is_some() || pitch.is_some() {
+        add("arena-visuals".into(), json(&(surroundings, pitch)), Box::new(move |j| apply_map_appearance(install, j, surroundings, pitch)));
     }
     if let Some(l) = &setup.loading {
         add("loading".into(), json(l), Box::new(move |j| apply_loading(install, j, l)));
