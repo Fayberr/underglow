@@ -26,10 +26,11 @@ export function BallPage() {
   const [image, setImage] = useState<string | null>(current?.image ?? null);
   const [look, setLook] = useState<string | null>(null);
   const [allModes, setAllModes] = useState(current?.allModes ?? true);
+  const [seeThrough, setSeeThrough] = useState(current?.seeThrough ?? false);
   const [working, setWorking] = useState<string | null>(null);
   /** Set while the ball on screen was made from the color pickers. */
   const [colors, setColors] = useState<[Rgb, Rgb, Rgb] | null>(current?.colors ?? null);
-  const changed = !current || current.image !== image || current.allModes !== allModes;
+  const changed = !current || current.image !== image || current.allModes !== allModes || current.seeThrough !== seeThrough;
 
   // Paint the ball once the pickers rest; dragging one would otherwise make dozens of pictures.
   const picked = useRef(false);
@@ -185,18 +186,22 @@ export function BallPage() {
         </div>
       </section>
       <aside className="inspector" aria-label="Ball preview">
-        <BallPreview image={image ? ug("asset", image) : null} glow={GLOW} />
+        <BallPreview image={image ? ug("asset", image) : null} glow={GLOW} seeThrough={seeThrough} />
         <div className="section" style={{ gap: 6 }}>
-          <h2 className="item-name">{look ?? (image ? "Custom ball" : "Standard ball")}</h2>
+          <h2 className="item-name">{look ?? (seeThrough && !image ? "See-through shell" : image ? "Custom ball" : "Standard ball")}</h2>
           <span className="small">{working ?? (current ? "In your setup" : "Not in your setup yet")}</span>
         </div>
         <Toggle checked={allModes} onChange={setAllModes} title="Use in every mode" detail="Also replaces the ball in Hoops, Snow Day and other modes where it fits." />
+        <Toggle checked={seeThrough} onChange={setSeeThrough} title="See through the ball" detail="The ball turns into a light shell, so you see a car behind it. Panels and rotation stay readable." />
         <div className="row">
           <button
             className="btn primary grow"
-            disabled={!image || !changed}
+            disabled={(!image && !seeThrough) || !changed}
             onClick={() => {
-              updateSetup((s) => ({ ...s, ball: { image: image!, allModes, ...(colors ? { colors } : {}) } }));
+              updateSetup((s) => ({
+                ...s,
+                ball: { image: image ?? "", allModes, seeThrough, ...(colors ? { colors } : {}) },
+              }));
               toast("ok", current ? "Ball updated" : "Ball added", `You will see it after ${playButtons}.`);
             }}
           >

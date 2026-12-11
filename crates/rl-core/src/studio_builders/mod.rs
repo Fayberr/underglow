@@ -3,7 +3,7 @@
 
 use crate::custom_studio::{
     build_inline_texture2d_serial_with_names, build_single_mip_texture2d_serial_with_names,
-    decode_texture2d_export, inject_alphaconsole_ball, inspect_texture2d_meta,
+    decode_texture2d_export, inject_alphaconsole_ball_with, inspect_texture2d_meta,
     patch_single_inline_mip_in_place, AlphaConsoleBallPack,
 };
 use crate::mesh_3d::{
@@ -40,6 +40,7 @@ mod audio;
 mod effects;
 mod cage;
 mod arena_visuals;
+pub mod ball_see_through;
 
 pub use decal_project::*;
 pub use hud::*;
@@ -50,6 +51,7 @@ pub use audio::*;
 pub use effects::*;
 pub use cage::*;
 pub(crate) use arena_visuals::apply_visual_layers;
+pub use ball_see_through::*;
 
 #[cfg(test)]
 mod splash_tests {

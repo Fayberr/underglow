@@ -17,6 +17,16 @@ pub fn inject_alphaconsole_ball(
     cooked_dir: &Path,
     pack: &AlphaConsoleBallPack,
 ) -> Result<String, String> {
+    inject_alphaconsole_ball_with(cooked_dir, pack, false)
+}
+
+/// Same, but can also lay the see-through shell on the material in the same pass. It has to be the same pass:
+/// a second rebuild would write over the picture again.
+pub fn inject_alphaconsole_ball_with(
+    cooked_dir: &Path,
+    pack: &AlphaConsoleBallPack,
+    see_through: bool,
+) -> Result<String, String> {
     ensure_rl_closed_for_write(cooked_dir)?;
     let target_path = cooked_dir.join("GameInfo_Soccar_SF.upk");
     if !target_path.exists() {
@@ -78,12 +88,24 @@ pub fn inject_alphaconsole_ball(
         }
     }
 
-    let built = rebuild_upk_with_mod_resized_added_and_names_to_vec(
+    let mut added_imports: Vec<AddedImportSpec> = Vec::new();
+    let mut added_exports: Vec<AddedExportSpec> = Vec::new();
+    if see_through {
+        added_exports = crate::studio_builders::ball_see_through::see_through_in_package(
+            &upk,
+            &mut replacements,
+            &mut added_names,
+            &mut added_imports,
+        )?;
+    }
+
+    let built = rebuild_upk_full_to_vec(
         &orig_raw,
         &upk,
         &upk.file_bytes,
         &replacements,
-        &[],
+        &added_exports,
+        &added_imports,
         &added_names,
         &upk.key,
     )?;

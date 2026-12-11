@@ -1,4 +1,14 @@
 [
+{
+  "version": "0.2.26",
+  "date": "2026-12-11",
+  "notes": "Fixed the see-through ball crashing on match load with \"Serial size mismatch\".\n\nThe new material parameter ended with its terminator written twice, four bytes too many, and copied the material's object flags, which a parameter expression does not carry. The game aborted while reading it and dumped to desktop. Both now match the game's own parameter expressions byte for byte, and a test keeps them there.\n\nIf you applied the see-through ball with 0.2.25, open the Ball page and press Update ball once so the file is rebuilt."
+},
+  {
+    "version": "0.2.25",
+    "date": "2026-12-11",
+    "notes": "New on the Ball page: \"See through the ball\". The ball turns into a light shell, so a car behind it stays visible while dribbling or defending, and a picture of your own can sit on top of it.\n\nThe ball's own material is made translucent with a constant, low opacity, and both sides are drawn so the shell keeps its round look. Panels, seams and rotation stay readable, which a picture with holes could not do. The mesh, the collision and the ball's archetype are untouched, so bounces behave exactly as before. It is a normal toggle, works online like the other ball changes, and reaches Hoops, Snow Day and the other modes together with the \"Use in every mode\" setting."
+  },
   {
     "version": "0.2.24",
     "date": "2026-12-11",

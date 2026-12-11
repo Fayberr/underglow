@@ -23,9 +23,9 @@
         "description": "A Rocket League customizer for Windows: item swaps, custom decals, ball and boost meter styles, workshop maps, BakkesMod plugins and AlphaConsole packs, with one-click restore.",
         "applicationCategory": "GameApplication",
         "operatingSystem": "Windows",
-        "softwareVersion": "0.2.24",
+        "softwareVersion": "0.2.25",
         "url": "https://underglow.fayber.dev/",
-        "downloadUrl": "https://github.com/Fayberr/underglow/releases/download/v0.2.24/Underglow_0.2.24_x64-setup.exe",
+        "downloadUrl": "https://github.com/Fayberr/underglow/releases/download/v0.2.25/Underglow_0.2.25_x64-setup.exe",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
       }
     </script>
@@ -47,7 +47,7 @@
           <a href="#notes">Patch notes</a>
           <a href="https://github.com/Fayberr/underglow">GitHub</a>
         </div>
-        <a class="btn primary nav-cta" href="https://github.com/Fayberr/underglow/releases/download/v0.2.24/Underglow_0.2.24_x64-setup.exe">Download</a>
+        <a class="btn primary nav-cta" href="https://github.com/Fayberr/underglow/releases/download/v0.2.25/Underglow_0.2.25_x64-setup.exe">Download</a>
       </nav>
     </header>
 
@@ -65,11 +65,11 @@
                   Customize Rocket League on your own PC. Swap items, paint your own decals, restyle the ball and boost
                   meter, then put every original file back with one click.
                 </p>
-                <p class="fine">Free and open source. Version 0.2.24, 6.5 MB. For Rocket League on Steam and Epic Games.</p>
+                <p class="fine">Free and open source. Version 0.2.25, 6.5 MB. For Rocket League on Steam and Epic Games.</p>
               </div>
               <div class="hero-side">
                 <div class="hero-actions">
-                  <a class="btn primary big" href="https://github.com/Fayberr/underglow/releases/download/v0.2.24/Underglow_0.2.24_x64-setup.exe">
+                  <a class="btn primary big" href="https://github.com/Fayberr/underglow/releases/download/v0.2.25/Underglow_0.2.25_x64-setup.exe">
                     <svg class="win" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.2H0zM7.3 1.2 16 0v7.5H7.3zM0 8.3h6.5v6.3L0 13.7zM7.3 8.3H16V16l-8.7-1.2z" /></svg>
                     Download for Windows
                   </a>
@@ -124,7 +124,7 @@
             <div class="slot" data-slot aria-hidden="true"></div>
             <div class="panel">
               <h2 class="title" id="ball-title">A ball you can see</h2>
-              <p>Pick a ready-made look or wrap the ball in your own picture, and check it in 3D before you play.</p>
+              <p>Pick a ready-made look or wrap the ball in your own picture, and check it in 3D before you play. Turn on "See through the ball" and a car behind it stays visible while panels and rotation still read.</p>
             </div>
             <figure class="window fallback">
               <img src="/src/img/ball-1280.webp" width="1280" height="800" loading="lazy" alt="The Ball page with seven ball looks and the game's ball in gold as a 3D preview." />
@@ -230,7 +230,7 @@
         <ul class="facts">
           <li>
             <h3>It is early</h3>
-            <p>Version 0.2.24. Every change has been written and put back on real game files, but most features have not been tried in a match yet.</p>
+            <p>Version 0.2.25. Every change has been written and put back on real game files, but most features have not been tried in a match yet.</p>
           </li>
           <li>
             <h3>Only you see it</h3>
@@ -255,6 +255,13 @@
         <!-- patchnotes:start -->
         <ol class="patchnotes">
           <li>
+            <div class="pn-head"><h3>0.2.25</h3><time datetime="2026-12-11">11 December 2026</time></div>
+            <div class="pn-body">
+              <p>New on the Ball page: "See through the ball". The ball turns into a light shell, so a car behind it stays visible while dribbling or defending, and a picture of your own can sit on top of it.</p>
+              <p>The ball's own material is made translucent with a constant, low opacity, and both sides are drawn so the shell keeps its round look. Panels, seams and rotation stay readable, which a picture with holes could not do. The mesh, the collision and the ball's archetype are untouched, so bounces behave exactly as before. It is a normal toggle, works online like the other ball changes, and reaches Hoops, Snow Day and the other modes together with the "Use in every mode" setting.</p>
+            </div>
+          </li>
+          <li>
             <div class="pn-head"><h3>0.2.24</h3><time datetime="2026-12-11">11 December 2026</time></div>
             <div class="pn-body">
               <p>Fixed the version mismatch when joining a match with an arena or surroundings change, for example "Package 'FF_Dusk_P' version mismatch".</p>
@@ -276,18 +283,18 @@
               <p>The originals are also put back about a second after the game closes instead of up to five seconds later.</p>
             </div>
           </li>
-          <li>
-            <div class="pn-head"><h3>0.2.21</h3><time datetime="2026-12-11">11 December 2026</time></div>
-            <div class="pn-body">
-              <p>Play is much faster after you change your setup: only the parts you changed are written again. With a custom sky, surroundings and arena all on, a change now took 3 to 5 seconds in our test instead of about 30.</p>
-              <p>The sky is no longer written into maps the chosen surroundings replace anyway.</p>
-              <p>Fixed: choosing surroundings no longer adds a second arena to Drift Woods (Night) and Wasteland.</p>
-            </div>
-          </li>
         </ol>
         <details class="pn-older">
-          <summary>Older versions (22)</summary>
+          <summary>Older versions (23)</summary>
           <ol class="patchnotes">
+            <li>
+              <div class="pn-head"><h3>0.2.21</h3><time datetime="2026-12-11">11 December 2026</time></div>
+              <div class="pn-body">
+                <p>Play is much faster after you change your setup: only the parts you changed are written again. With a custom sky, surroundings and arena all on, a change now took 3 to 5 seconds in our test instead of about 30.</p>
+                <p>The sky is no longer written into maps the chosen surroundings replace anyway.</p>
+                <p>Fixed: choosing surroundings no longer adds a second arena to Drift Woods (Night) and Wasteland.</p>
+              </div>
+            </li>
             <li>
               <div class="pn-head"><h3>0.2.20</h3><time datetime="2026-12-11">11 December 2026</time></div>
               <div class="pn-body">
@@ -454,7 +461,7 @@
       </section>
 
       <section class="closing" aria-label="Download">
-        <a class="btn primary big" href="https://github.com/Fayberr/underglow/releases/download/v0.2.24/Underglow_0.2.24_x64-setup.exe">
+        <a class="btn primary big" href="https://github.com/Fayberr/underglow/releases/download/v0.2.25/Underglow_0.2.25_x64-setup.exe">
           <svg class="win" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.2H0zM7.3 1.2 16 0v7.5H7.3zM0 8.3h6.5v6.3L0 13.7zM7.3 8.3H16V16l-8.7-1.2z" /></svg>
           Download for Windows
         </a>
