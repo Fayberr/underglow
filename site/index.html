@@ -44,6 +44,7 @@
           <a href="#items">The app</a>
           <a href="#play">How it plays</a>
           <a href="#install">Before you install</a>
+          <a href="#notes">Patch notes</a>
           <a href="https://github.com/Fayberr/underglow">GitHub</a>
         </div>
         <a class="btn primary nav-cta" href="https://github.com/Fayberr/underglow/releases/download/v0.2.15/Underglow_0.2.15_x64-setup.exe">Download</a>
@@ -244,6 +245,142 @@
             <p>The installer is not signed yet, so Windows SmartScreen can show a warning. Choose More info, then Run anyway.</p>
           </li>
         </ul>
+      </section>
+
+      <section class="section notes" id="notes" aria-labelledby="notes-title">
+        <div class="section-head">
+          <h2 class="title" id="notes-title">Patch notes</h2>
+          <p>What changed in each version. The app offers new versions by itself.</p>
+        </div>
+        <!-- patchnotes:start -->
+        <ol class="patchnotes">
+          <li>
+            <div class="pn-head"><h3>0.2.15</h3><time datetime="2026-12-06">6 December 2026</time></div>
+            <div class="pn-body">
+              <p>Boost meter: the full boost color is always yours.</p>
+              <p>The "Team color at full boost" switch is gone. The Boost page now has a plain "Full boost" color next to Fill start, Fill end, Ring and Background. Setups saved before use their Fill end color for it.</p>
+              <p>Fixed: in the preview the number was dimmed by the background disc and the shadow. It is now drawn above them, like in the game.</p>
+            </div>
+          </li>
+          <li>
+            <div class="pn-head"><h3>0.2.14</h3><time datetime="2026-12-06">6 December 2026</time></div>
+            <div class="pn-body">
+              <p>Overlay: a real controller picture, and it stays over Rocket League only.</p>
+              <p>The controller input is now drawn as a controller (Xbox or PlayStation layout, with d-pad, bumpers, filling triggers and the face buttons). On the Misc page you can leave it on Automatic, which draws a PlayStation controller when one is connected, or pick Xbox or PlayStation yourself.</p>
+              <p>The overlay no longer disappears when you click on another program. It stays over Rocket League's window, also while you work on a second screen, and it never covers a window that is in front of the game. It now sits in the corner of the game's own window and screen instead of always the main screen.</p>
+              <p>PlayStation controllers are still read through Steam or DS4Windows (as an Xbox controller); a controller only the game itself reads is not shown.</p>
+            </div>
+          </li>
+          <li>
+            <div class="pn-head"><h3>0.2.13</h3><time datetime="2026-12-06">6 December 2026</time></div>
+            <div class="pn-body">
+              <p>Boost meter: the full boost color now works in game.</p>
+              <p>The top segments above 80 boost now take the color you pick on the Boost page ("Team color at full boost" off). The number's outline and the BOOST label keep your team's color, the game sets those itself.</p>
+              <p>The previous way of coloring them did not take effect in the game, so it was replaced.</p>
+            </div>
+          </li>
+          <li>
+            <div class="pn-head"><h3>0.2.12</h3><time datetime="2026-12-06">6 December 2026</time></div>
+            <div class="pn-body">
+              <p>Boost meter: pick your own full boost color.</p>
+              <p>Above 80 boost the game paints the top segments of the meter, the outline of the big number, the BOOST label and the glow in your team's color. On the Boost page you can now turn off "Team color at full boost" and choose your own color for all of these. The presets set it to their end color.</p>
+              <p>The preview now shows the whole meter, including the top part.</p>
+              <p>If the game files change in a way Underglow does not recognize, the full boost color is skipped and everything else still applies.</p>
+            </div>
+          </li>
+        </ol>
+        <details class="pn-older">
+          <summary>Older versions (13)</summary>
+          <ol class="patchnotes">
+            <li>
+              <div class="pn-head"><h3>0.2.11</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>Discord status: now tied to the game window, so it is not pushed aside by other apps like Medal.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.10</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>Removed the experimental team colors switch: tested in game, the field does not follow it.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.9</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>Experimental on the Misc page: your own team colors, for Play offline only.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.8</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>Skies are four times sharper. Pick your sky again so the new version is made.</p>
+                <p>Ball: choose your own colors for panels, trim and lights.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.7</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>Browse plugins opens instantly with the saved list and refreshes it in the background.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.6</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>After an update Underglow comes back to the front by itself.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.5</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>Rocket League sometimes hangs in the background after you close it. Underglow now ends such a leftover after a minute, so it no longer thinks the game is still running.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.4</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>New Misc page: Discord status, overlay, sounds for moments and Hide demolition explosions in one place.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.3</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>New option on the Skies page: hide demolition explosions.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.2</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>New built-in skies: aurora, synthwave sunset, nebula and a galaxy sky, drawn for the dome.</p>
+                <p>Ball looks repainted on the game's own ball with clearer colours.</p>
+                <p>Boost meter looks keep the game's segments and ticks; the Boost page shows the meter as the game will draw it.</p>
+                <p>Overlay only shows while Rocket League is in front.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.1</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>Discord status now says what you are doing: menus, free play, training or the match mode.</p>
+                <p>Custom skies: no more pinwheel straight overhead. Press Play once to put the corrected sky in.</p>
+                <p>Switching match data off now takes effect while the game is running.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.2.0</h3><time datetime="2026-12-05">5 December 2026</time></div>
+              <div class="pn-body">
+                <p>Underglow can now update itself.</p>
+                <p>Discord status with its own title, picture and a button to the website.</p>
+                <p>Fixed item pictures that showed a paint mask or a black square.</p>
+              </div>
+            </li>
+            <li>
+              <div class="pn-head"><h3>0.1.0</h3><time datetime="2026-12-04">4 December 2026</time></div>
+              <div class="pn-body">
+                <p>Early build for Windows x64. Unsigned, built on Linux. It starts on Windows with the Epic version, but most features have not been tested in game yet.</p>
+              </div>
+            </li>
+          </ol>
+        </details>
+        <!-- patchnotes:end -->
       </section>
 
       <section class="closing" aria-label="Download">

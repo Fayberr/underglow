@@ -731,6 +731,62 @@ figure {
   max-width: 34em;
 }
 
+/* Patch notes */
+.patchnotes {
+  list-style: none;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.patchnotes li {
+  display: grid;
+  grid-template-columns: 12em minmax(0, 1fr);
+  gap: 32px;
+  padding: 26px 0 28px;
+  border-bottom: 1px solid var(--line);
+}
+.pn-head h3 {
+  font-stretch: var(--semi);
+  font-weight: 700;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.pn-head time {
+  color: var(--faint);
+  font-size: 14px;
+}
+.pn-body {
+  display: grid;
+  gap: 8px;
+  max-width: 44em;
+  color: var(--muted);
+}
+.pn-body p:first-child {
+  color: var(--text);
+  font-weight: 600;
+}
+.pn-older {
+  margin-top: 22px;
+}
+.pn-older summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 8px 0;
+}
+.pn-older summary:hover,
+.pn-older[open] summary {
+  color: var(--text);
+}
+.pn-older summary:focus-visible {
+  outline: 2px solid var(--glow);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.pn-older .patchnotes {
+  margin-top: 14px;
+}
+
 /* The end of the page: the name once more, half sunk into the light. */
 .closing {
   position: relative;
@@ -925,6 +981,11 @@ figure {
   }
   .facts {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .patchnotes li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 22px 0 24px;
   }
   .facts li,
   .facts li:nth-child(even) {

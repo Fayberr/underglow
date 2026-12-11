@@ -81,8 +81,10 @@ for path in ("site/index.html", "site/public/llms.txt"):
     s = re.sub(r"Early version \d+\.\d+\.\d+", f"Early version {v}", s)
     open(path, "w").write(s)
 PY
+# The release notes go on top of the website's patch notes too.
+python3 site/scripts/patchnotes.py add "$version" "$notes"
 site/scripts/publish.sh
-git add site/index.html site/public/llms.txt
+git add site/index.html site/public/llms.txt site/patchnotes.json
 git diff --cached --quiet || git -c user.email=contact@fayber.dev commit -q -m "Website: download $version"
 git push -q
 echo "released v$version"
