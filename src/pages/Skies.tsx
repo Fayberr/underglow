@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
-import { ALL_ARENAS, api, ug, type Arena, type SkyOp } from "../api";
+import { ALL_ARENAS, api, ug, type SkyOp } from "../api";
 import { useImageImport } from "../components/useImageImport";
 import { Toggle } from "../components/ui";
 import { useApp } from "../store";
@@ -9,33 +9,12 @@ const NO_SKY = { image: "", brightness: 1, hideClouds: false };
 
 export function SkiesPage() {
   const { setup, updateSetup, editor, toast, playButtons } = useApp();
-  const [arenas, setArenas] = useState<Arena[] | null>(null);
-  const [arena, setArena] = useState(ALL_ARENAS);
-  const current = setup.skies.find((s) => s.arena === arena) ?? null;
+  // One sky for every map. Setups from before 0.2.17 may hold one per arena; the one for all of them wins.
+  const current = setup.skies.find((s) => s.arena === ALL_ARENAS) ?? setup.skies[0] ?? null;
   const [draft, setDraft] = useState<Omit<SkyOp, "arena">>(current ?? NO_SKY);
   const [look, setLook] = useState<string | null>(null);
   const { working, run, importImage } = useImageImport((image) => setDraft((d) => ({ ...d, image })));
-
-  useEffect(() => {
-    api
-      .skyArenas()
-      .then(setArenas)
-      .catch((e) => {
-        setArenas([]);
-        toast("bad", "Could not list your arenas", (e as Error).message);
-      });
-  }, [toast]);
-
-  const nameOf = (file: string) => (file === ALL_ARENAS ? "Every arena" : arenas?.find((a) => a.file === file)?.name ?? file);
-  const choose = (file: string) => {
-    setArena(file);
-    setLook(null);
-    const own = setup.skies.find((s) => s.arena === file);
-    // Keep the picture being tried out when moving to an arena that has no sky yet.
-    setDraft((d) => (own ? { image: own.image, brightness: own.brightness, hideClouds: own.hideClouds } : d));
-  };
   const changed = !current || current.image !== draft.image || current.brightness !== draft.brightness || current.hideClouds !== draft.hideClouds;
-  const remove = (file: string) => updateSetup((s) => ({ ...s, skies: s.skies.filter((x) => x.arena !== file) }));
 
   return (
     <div className="page">
@@ -43,23 +22,11 @@ export function SkiesPage() {
         <div className="page-head">
           <div className="grow">
             <h1 className="display">Skies</h1>
-            <p className="lede">Hang a new sky over an arena. One sky can cover them all, and any arena can have its own.</p>
+            <p className="lede">Hang your own sky over every map. It looks the same wherever you play.</p>
           </div>
         </div>
         <div className="scroll">
           <div className="section">
-            <h2 className="section-title">Arena</h2>
-            <div className="chips">
-              {[{ file: ALL_ARENAS, name: "Every arena" }, ...(arenas ?? [])].map((a) => (
-                <button key={a.file} className="chip text" aria-pressed={arena === a.file} onClick={() => choose(a.file)}>
-                  {setup.skies.some((s) => s.arena === a.file) && <span className="dot ok" aria-label="has a sky" />}
-                  {a.name}
-                </button>
-              ))}
-            </div>
-            {arenas && !arenas.length && <p className="small" style={{ margin: 0 }}>No arenas found in your game folder.</p>}
-          </div>
-          <div className="section" style={{ marginTop: 26 }}>
             <h2 className="section-title">Sky</h2>
             <div className="chips">
               {(editor?.skyLooks ?? []).map((name) => (
@@ -97,7 +64,7 @@ export function SkiesPage() {
       <aside className="inspector" aria-label="Sky preview">
         <Panorama image={draft.image ? ug("asset", draft.image) : null} brightness={draft.brightness} />
         <div className="section" style={{ gap: 6 }}>
-          <h2 className="item-name">{nameOf(arena)}</h2>
+          <h2 className="item-name">Every map</h2>
           <span className="small">{working ?? (current ? "In your setup" : draft.image ? "Not in your setup yet" : "Choose a sky on the left")}</span>
         </div>
         <label className="stack" style={{ gap: 6 }}>
@@ -107,45 +74,24 @@ export function SkiesPage() {
           </span>
           <input type="range" className="slider" min={20} max={250} step={5} value={Math.round(draft.brightness * 100)} onChange={(e) => setDraft((d) => ({ ...d, brightness: Number(e.target.value) / 100 }))} />
         </label>
-        <Toggle checked={draft.hideClouds} onChange={(v) => setDraft((d) => ({ ...d, hideClouds: v }))} title="Hide clouds and haze" detail="Shows more of your picture on cloudy arenas." />
+        <Toggle checked={draft.hideClouds} onChange={(v) => setDraft((d) => ({ ...d, hideClouds: v }))} title="Hide clouds and haze" detail="Shows more of your picture on cloudy maps." />
         <div className="row">
           <button
             className="btn primary grow"
             disabled={!draft.image || !changed}
             onClick={() => {
-              updateSetup((s) => ({ ...s, skies: [...s.skies.filter((x) => x.arena !== arena), { arena, ...draft }] }));
+              updateSetup((s) => ({ ...s, skies: [{ arena: ALL_ARENAS, ...draft }] }));
               toast("ok", current ? "Sky updated" : "Sky added", `You will see it after ${playButtons}.`);
             }}
           >
             {current ? "Update sky" : "Add to setup"}
           </button>
           {current && (
-            <button className="btn icon danger" aria-label="Remove sky" title="Remove sky" onClick={() => remove(arena)}>
+            <button className="btn icon danger" aria-label="Remove sky" title="Remove sky" onClick={() => updateSetup((s) => ({ ...s, skies: [] }))}>
               <Trash2 size={15} />
             </button>
           )}
         </div>
-        {!!setup.skies.length && (
-          <>
-            <hr className="hr" />
-            <div className="section">
-              <h3 className="section-title">In your setup</h3>
-              <div className="table">
-                {setup.skies.map((s) => (
-                  <div className="list-row" key={s.arena}>
-                    <img src={ug("asset", s.image)} alt="" style={{ objectFit: "cover" }} />
-                    <button className="grow plain" onClick={() => choose(s.arena)}>
-                      <b>{nameOf(s.arena)}</b>
-                    </button>
-                    <button className="btn ghost sm icon" aria-label="Remove sky" title="Remove sky" onClick={() => remove(s.arena)}>
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
       </aside>
     </div>
   );

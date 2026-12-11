@@ -148,8 +148,6 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
         ...["Announcer Default", "Announcer Hoops", "Announcer Rumble"].map((label) => ({ file: `VO_${label}.bnk`, label, group: "announcer" })),
         ...["Stadium", "Neo Tokyo", "Menu", "Notifications"].map((label) => ({ file: `SFX_Amb_${label}.bnk`, label, group: "crowd" })),
       ]);
-    case "sky_arenas":
-      return r(["Beckwith Park", "Champions Field", "DFH Stadium", "Mannfield", "Neo Tokyo", "Urban Central"].map((name) => ({ file: `${name}.upk`, name })));
     case "arena_looks":
       return r(["Beckwith Park", "Champions Field", "DFH Stadium", "Mannfield", "Neo Tokyo", "Urban Central", "Utopia Coliseum"].map((name) => ({ file: `${name}.upk`, name })));
     case "sky_look_image":

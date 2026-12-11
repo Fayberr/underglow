@@ -59,27 +59,6 @@ pub const SKY_PRESETS: [&str; 5] = [
     "OLED Pitch Black",
 ];
 
-pub fn list_sky_arenas(cooked_dir: &Path) -> Vec<(String, String)> {
-    let Ok(entries) = fs::read_dir(cooked_dir) else {
-        return Vec::new();
-    };
-    let disk_map: std::collections::HashMap<String, String> = entries
-        .flatten()
-        .map(|e| {
-            let nm = e.file_name().to_string_lossy().to_string();
-            (nm.to_lowercase(), nm)
-        })
-        .collect();
-
-    let mut out = Vec::new();
-    for &(pkg, title) in KNOWN_SKY_ARENAS {
-        if let Some(real) = disk_map.get(&pkg.to_lowercase()) {
-            out.push((title.to_string(), real.clone()));
-        }
-    }
-    out
-}
-
 // The built-in skies are drawn per direction on the dome, not on the flat sheet: `u` runs once around, `v` from
 // straight up (0) to the horizon (1). So nothing stretches at the top and there is no seam at the sides.
 
@@ -397,7 +376,7 @@ pub(super) fn is_sky_dome_mesh_name(mesh_name: &str) -> bool {
     let low = mesh_name.to_ascii_lowercase();
     matches!(
         low.as_str(),
-        "skysphere01" | "skydome01" | "sm_skysphere" | "chn_skysphere_sm" | "skysphere" | "skysphere_uxfix" | "skydome"
+        "skysphere01" | "skydome01" | "sm_skysphere" | "chn_skysphere_sm" | "skysphere" | "skysphere_uxfix" | "skydome" | "newskydome_02"
     )
 }
 
@@ -456,390 +435,359 @@ pub(super) fn ensure_import(
     -((upk.imports.len() + added_imports.len()) as i32)
 }
 
-pub(super) fn find_mic_inline_sky_textures(upk: &UnpackedUpk, mic_exp_idx: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    let Some(exp) = upk.exports.get(mic_exp_idx) else {
-        return out;
+// ── One sky for every map ───────────────────────────────────────────────────
+//
+// The game's maps use eight differently shaped sky shells, and the same picture on each looks different (a disc, a
+// mirrored double, a pinwheel). So every shell is swapped for one shape, `Proto_World01.SM.SkySphere01` from
+// Startup.upk (always loaded), placed the same way everywhere, with one material that shows the picture.
+
+/// Every game file that holds a sky some playable map shows, read from all level files on 2026-12-11. Several maps
+/// keep their sky in a piece they load (`*_OOB`, `*_Sky`, `*_FX`); all Labs maps share `Labs_OOB_01`.
+pub const SKY_FILES: &[&str] = &[
+    "ARC_Darc_Sky.upk", "ARC_Sky.upk", "ARC_Standard_Sky.upk", "BB_P.upk", "Beach_FX.upk", "Beach_Night_GRS_P.upk",
+    "Beach_Night_P.upk", "CHN_Stadium_Day_P.upk", "CHN_Stadium_P.upk", "CS_Day_P.upk", "CS_HW_P.upk", "CS_P.upk",
+    "EuroStadium_Dusk_P.upk", "EuroStadium_Night_P.upk", "EuroStadium_P.upk", "EuroStadium_Rainy_P.upk",
+    "EuroStadium_SnowNight_P.upk", "Farm_GRS_P.upk", "Farm_HW_P.upk", "Farm_Night_P.upk", "Farm_P.upk",
+    "FF_Dusk_P.upk", "FNI_Stadium_VFX.upk", "Haunted_TrainStation_P.upk", "HoopsStreet_P.upk", "KO_Retro_OOB.upk",
+    "Labs_4v4_Arena15_EuroStadium_Night_OOB.upk",
+    "Labs_4v4_Arena15_Retro_P.upk", "Labs_Basin_P.upk", "Labs_Holyfield_Space_P.upk", "Labs_OOB_01.upk",
+    "Mall_Day_P.upk", "Music_OOB.upk", "NeoTokyo_Arcade_P.upk", "NeoTokyo_Hax_P.upk", "NeoTokyo_P.upk",
+    "NeoTokyo_Standard_P.upk", "NeoTokyo_Toon_P.upk", "Outlaw_Oasis_P.upk", "Outlaw_P.upk", "Paname_Dusk_P.upk",
+    "Park_Bman_P.upk", "Park_Night_P.upk", "Park_P.upk", "Park_Rainy_P.upk", "Park_Snowy_P.upk",
+    "ShatterShot_VFX.upk", "Stadium_10A_P.upk", "Stadium_Day_P.upk", "Stadium_Foggy_P.upk", "Stadium_P.upk",
+    "Stadium_Race_Day_P.upk", "Stadium_Winter_P.upk", "Street_P.upk", "Swoosh_P.upk", "ThrowbackHockey_OOB.upk",
+    "ThrowbackStadium_OOB.upk", "TrainStation_Dawn_P.upk", "TrainStation_Night_P.upk", "TrainStation_P.upk",
+    "UF_Day_P.upk", "UF_Night_P.upk", "Underwater_GRS_P.upk", "Underwater_P.upk", "UtopiaStadium_Dusk_P.upk",
+    "UtopiaStadium_Lux_P.upk", "UtopiaStadium_P.upk", "UtopiaStadium_Snow_P.upk", "Wasteland_GRS_P.upk",
+    "Wasteland_Night_P.upk", "Wasteland_Night_S_P.upk", "Wasteland_P.upk", "Wasteland_S_P.upk", "Woods_Night_P.upk",
+    "Woods_P.upk",
+];
+
+/// Size and turn of the one dome: an even half sphere, so the picture is not squashed, four times wider than Mannfield's
+/// own so it stays behind far scenery.
+const DOME_SCALE: [f32; 3] = [256.0, 256.0, 256.0];
+const DOME_YAW: i32 = 15360;
+
+/// The sky files present in this game folder, with their real spelling.
+pub fn list_sky_files(cooked_dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(cooked_dir) else {
+        return Vec::new();
     };
-    if upk.export_class_name(exp) != "MaterialInstanceConstant" {
-        return out;
+    let on_disk: std::collections::HashMap<String, String> = entries
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|n| (n.to_ascii_lowercase(), n))
+        .collect();
+    SKY_FILES.iter().filter_map(|f| on_disk.get(&f.to_ascii_lowercase()).cloned()).collect()
+}
+
+/// The picture as a `Texture2D` export: one DXT1 mip stored inside the file, never streamed. Written out whole, since not
+/// every map piece has a texture of its own to copy the layout from.
+fn sky_texture_serial(upk: &UnpackedUpk, added_names: &mut Vec<String>, pixels: &[u8]) -> Vec<u8> {
+    let (w, h) = SKY_TEXTURE;
+    let mut name = |n: &str| ensure_name(upk, added_names, n);
+    let mut out = (-1i32).to_le_bytes().to_vec(); // NetIndex
+    for (prop, value) in [("SizeX", w), ("SizeY", h), ("OriginalSizeX", w), ("OriginalSizeY", h)] {
+        push_prop_tag(&mut out, name(prop), name("IntProperty"), 4);
+        out.extend_from_slice(&value.to_le_bytes());
     }
-    let props = find_export_properties(upk, exp, &upk.file_bytes);
-    let Some(tpv) = props.iter().find(|p| p.name == "TextureParameterValues" && p.tag_type == "ArrayProperty" && p.size >= 4) else {
-        return out;
-    };
-    let arr_abs = exp.serial_offset + tpv.value_offset;
-    let cnt = read_i32_le(&upk.file_bytes, arr_abs).clamp(0, 32) as usize;
-    let mut rel = 4usize;
-    for _ in 0..cnt {
-        let slice = &upk.file_bytes[arr_abs..arr_abs + tpv.size];
-        let (nr, eps, ok) = parse_property_stream_with_extra(upk, &[], slice, rel);
-        if !ok && eps.is_empty() {
-            break;
-        }
-        if let Some(pv) = eps.iter().find(|ep| ep.name == "ParameterValue" && ep.size == 4) {
-            let obj_ref = read_i32_le(&upk.file_bytes, arr_abs + pv.value_offset);
-            if obj_ref > 0 {
-                let tidx = (obj_ref - 1) as usize;
-                if let Some((sx, sy, _, inline)) = inspect_texture2d_meta(upk, tidx) {
-                    if inline && sx >= 256 && sy >= 128 {
-                        if !out.contains(&tidx) {
-                            out.push(tidx);
-                        }
-                    }
-                }
-            }
-        }
-        rel = nr;
+    push_prop_tag(&mut out, name("Format"), name("ByteProperty"), 8);
+    push_fname(&mut out, name("EPixelFormat"));
+    push_fname(&mut out, name("PF_DXT1"));
+    push_prop_tag(&mut out, name("MipTailBaseIdx"), name("IntProperty"), 4);
+    out.extend_from_slice(&0i32.to_le_bytes());
+    push_prop_tag(&mut out, name("MipGenSettings"), name("ByteProperty"), 8);
+    push_fname(&mut out, name("TextureMipGenSettings"));
+    push_fname(&mut out, name("TMGS_NoMipmaps"));
+    push_prop_tag(&mut out, name("NeverStream"), name("BoolProperty"), 0);
+    out.push(1);
+    push_fname(&mut out, name("None"));
+
+    let stored_inline = 0x0001_0000u32;
+    for v in [stored_inline, 0, 0, 1] {
+        out.extend_from_slice(&v.to_le_bytes()); // no source art, then one mip
     }
+    for v in [stored_inline, pixels.len() as u32, pixels.len() as u32] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(pixels);
+    out.extend_from_slice(&w.to_le_bytes());
+    out.extend_from_slice(&h.to_le_bytes());
+    // The native ending, as the game's own textures have it: cache id, then empty platform data.
+    out.extend_from_slice(b"RLSwapperSkyDome");
+    out.extend_from_slice(&[0u8; 12]);
+    out.extend_from_slice(&33i32.to_le_bytes());
+    out.extend_from_slice(&[0u8; 4]);
+    out.extend_from_slice(&[0xFF; 12]);
+    out.extend_from_slice(&[0u8; 4]);
     out
 }
 
-pub(super) fn reset_mic_tint_in_place(upk: &UnpackedUpk, mic_exp_idx: usize, mod_bytes: &mut [u8]) {
-    let Some(exp) = upk.exports.get(mic_exp_idx) else {
-        return;
-    };
-    let props = find_export_properties(upk, exp, mod_bytes);
-    let Some(vpv) = props.iter().find(|p| p.name == "VectorParameterValues" && p.tag_type == "ArrayProperty" && p.size >= 4) else {
-        return;
-    };
-    let arr_abs = exp.serial_offset + vpv.value_offset;
-    let cnt = read_i32_le(mod_bytes, arr_abs).clamp(0, 32) as usize;
-    let mut rel = 4usize;
-    for _ in 0..cnt {
-        let slice = &mod_bytes[arr_abs..arr_abs + vpv.size];
-        let (nr, eps, ok) = parse_property_stream_with_extra(upk, &[], slice, rel);
-        if !ok && eps.is_empty() {
-            break;
-        }
-        let pname = eps
-            .iter()
-            .find(|ep| ep.name == "ParameterName" && ep.size >= 8)
-            .map(|ep| upk.resolve_name(read_i32_le(mod_bytes, arr_abs + ep.value_offset)).to_ascii_lowercase())
-            .unwrap_or_default();
-        if pname.contains("tint") || pname.contains("skycolor") {
-            if let Some(pv) = eps.iter().find(|ep| ep.name == "ParameterValue" && ep.size == 16) {
-                let va = arr_abs + pv.value_offset;
-                write_f32_le(mod_bytes, va, 1.0);
-                write_f32_le(mod_bytes, va + 4, 1.0);
-                write_f32_le(mod_bytes, va + 8, 1.0);
-                write_f32_le(mod_bytes, va + 12, 1.0);
-            }
-        }
-        rel = nr;
-    }
-}
-
-/// Injects `sky_img`, `brightness_scale` (`0.2 ..= 2.5`), and optional `hide_clouds` into ANY Rocket League
-/// arena `*_P.upk`:
-/// - **Path A** (Direct textured sky arenas like `CHN_Stadium_P`, `Woods_P`, `EuroStadium_Dusk_P`, `Farm_P`):
-///   rewrites the sky dome MIC's inline `Texture2D` in-place at native resolution and resets dusk `Tint`.
-/// - **Path B** (Procedural/color-ramp sky arenas like `Park_Night_P`, `Stadium_P`, `CS_P`, `Beach_Night_P`,
-///   `NeoTokyo_Standard_P`, `UtopiaStadium_P`, `EuroStadium_P`, `TrainStation_P`, etc.):
-///   synthesizes `RLSwapper_Sky.Sky_D` (single-mip inline `Texture2D`) + `RLSwapper_Sky.Sky_MIC`
-///   (parent `EngineMaterials.EmissiveTexturedMaterial`, `Texture = Sky_D`) and binds it directly onto
-///   every sky dome `StaticMeshComponent`'s `Materials` array.
-pub fn inject_custom_sky_into_arena(
+/// Puts `sky_img` over every map. Returns how many files took it and what went wrong with the others.
+pub fn inject_sky_everywhere(
     cooked_dir: &Path,
-    arena_pkg: &str,
     sky_img: &RgbaImage,
     brightness_scale: f32,
     hide_clouds: bool,
-) -> Result<String, String> {
+) -> Result<(usize, Vec<String>), String> {
     ensure_rl_closed_for_write(cooked_dir)?;
-    let target_path = cooked_dir.join(arena_pkg);
-    if !target_path.is_file() {
-        return Err(format!("Arena package not found: {}", target_path.display()));
+    let files = list_sky_files(cooked_dir);
+    if files.is_empty() {
+        return Err("No map with a sky was found in your game folder".into());
     }
+    let mut sky = scale_image_brightness(sky_img, brightness_scale);
+    settle_zenith(&mut sky);
+    fit_cap_to_sky_sphere01(&mut sky);
+    if sky.dimensions() != SKY_TEXTURE {
+        sky = imageops::resize(&sky, SKY_TEXTURE.0, SKY_TEXTURE.1, FilterType::Lanczos3);
+    }
+    // Compressed once, written into every file.
+    let pixels = crate::icon_system::encode_dxt1(&sky);
+    let results: Vec<Result<usize, String>> = files
+        .par_iter()
+        .map(|f| inject_sky_into_file(cooked_dir, f, &pixels, brightness_scale, hide_clouds).map_err(|e| format!("{f}: {e}")))
+        .collect();
+    clear_rl_texture_cache();
+    let done = results.iter().filter(|r| r.is_ok()).count();
+    let failed: Vec<String> = results.into_iter().filter_map(Result::err).collect();
+    if done == 0 {
+        return Err(failed.into_iter().next().unwrap_or_else(|| "No map took the sky".into()));
+    }
+    Ok((done, failed))
+}
 
+fn object_name(upk: &UnpackedUpk, r: i32) -> &str {
+    if r > 0 {
+        upk.exports.get((r - 1) as usize).map_or("", |e| upk.resolve_name(e.object_name))
+    } else {
+        upk.imports.get((-r - 1) as usize).map_or("", |i| upk.resolve_name(i.object_name))
+    }
+}
+
+/// A reference to `Proto_World01.SM.SkySphere01`, the way the game's own maps point at it.
+fn sky_sphere_ref(upk: &UnpackedUpk, added_imports: &mut Vec<AddedImportSpec>, added_names: &mut Vec<String>) -> i32 {
+    let export = |path: &str| {
+        (1..=upk.exports.len()).find(|&i| upk.full_export_path(i).eq_ignore_ascii_case(path)).map(|i| i as i32)
+    };
+    if let Some(mesh) = export("Proto_World01.SM.SkySphere01") {
+        return mesh;
+    }
+    let sm = export("Proto_World01.SM").unwrap_or_else(|| {
+        let root = export("Proto_World01")
+            .unwrap_or_else(|| ensure_import(upk, added_imports, added_names, "Core", "Package", 0, "Proto_World01"));
+        ensure_import(upk, added_imports, added_names, "Core", "Package", root, "SM")
+    });
+    ensure_import(upk, added_imports, added_names, "Engine", "StaticMesh", sm, "SkySphere01")
+}
+
+/// A dome component rewritten to show `SkySphere01` with `material`, at the centre of the map. Its other settings stay;
+/// the per-corner data of the old shape (after the settings) is dropped, as the game does for some of its own domes.
+fn rebuild_dome_component(upk: &UnpackedUpk, added_names: &mut Vec<String>, serial: &[u8], mesh: i32, material: i32) -> Option<Vec<u8>> {
+    let (start, _, props) = find_props_bounds_extra(upk, added_names, serial)?;
+    if !props.iter().any(|p| p.name == "StaticMesh") {
+        return None;
+    }
+    let mut out = serial[..start].to_vec();
+    let mut from = start;
+    for p in &props {
+        let to = p.value_offset + p.size;
+        if !matches!(p.name.as_str(), "StaticMesh" | "Materials" | "Translation" | "Rotation" | "Scale" | "Scale3D") {
+            out.extend_from_slice(serial.get(from..to)?);
+        }
+        from = to;
+    }
+    let mut name = |n: &str| ensure_name(upk, added_names, n);
+
+    push_prop_tag(&mut out, name("StaticMesh"), name("ObjectProperty"), 4);
+    out.extend_from_slice(&mesh.to_le_bytes());
+    push_prop_tag(&mut out, name("Materials"), name("ArrayProperty"), 8);
+    out.extend_from_slice(&1i32.to_le_bytes());
+    out.extend_from_slice(&material.to_le_bytes());
+    push_prop_tag(&mut out, name("Rotation"), name("StructProperty"), 12);
+    push_fname(&mut out, name("Rotator"));
+    for v in [0, DOME_YAW, 0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    push_prop_tag(&mut out, name("Scale3D"), name("StructProperty"), 12);
+    push_fname(&mut out, name("Vector"));
+    for v in DOME_SCALE {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    push_fname(&mut out, name("None"));
+    out.extend_from_slice(&0i32.to_le_bytes());
+    Some(out)
+}
+
+/// Rewrites one map file from its pristine copy: adds `RLSwapper_Sky.Sky_D` (the picture, inline) and
+/// `RLSwapper_Sky.Sky_MIC` (the engine's `EmissiveTexturedMaterial` showing it) and turns every sky dome into the one
+/// dome with that material. Returns the number of domes. `pixels` is the prepared picture, compressed.
+fn inject_sky_into_file(
+    cooked_dir: &Path,
+    file: &str,
+    pixels: &[u8],
+    brightness_scale: f32,
+    hide_clouds: bool,
+) -> Result<usize, String> {
+    let target_path = cooked_dir.join(file);
     let bak = bak_path_for(&target_path);
-    let pristine = if bak.is_file() { bak.clone() } else { target_path.clone() };
+    let pristine = if bak.is_file() { bak } else { target_path.clone() };
     let (upk, orig_raw) = unpack_upk_from_disk(&pristine)?;
 
-    let mut bright_sky = scale_image_brightness(sky_img, brightness_scale);
-    settle_zenith(&mut bright_sky);
     let mut mod_bytes = upk.file_bytes.clone();
     let mut replacements: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut added_exports: Vec<AddedExportSpec> = Vec::new();
     let mut added_imports: Vec<AddedImportSpec> = Vec::new();
     let mut added_names: Vec<String> = Vec::new();
 
-    // 1. Locate real Sky Dome StaticMeshComponents (SkySphere01, SkyDome01, SM_SkySphere, CHN_SkySphere_SM, etc.)
-    let mut sky_smcs: Vec<(usize, Vec<i32>)> = Vec::new();
-    let mut fog_dome_smcs: Vec<usize> = Vec::new();
-    let mut sphere01 = false;
+    // Sky shells are the large domes. The small ones drawn with `FogHemisphere` materials are haze inside the arena.
+    let mut domes: Vec<usize> = Vec::new();
+    let mut haze: Vec<usize> = Vec::new();
     for (idx, exp) in upk.exports.iter().enumerate() {
         if upk.export_class_name(exp) != "StaticMeshComponent" {
             continue;
         }
-        let props = find_export_properties(&upk, exp, &upk.file_bytes);
-        let mut sm_name = String::new();
-        let mut mat_refs = Vec::new();
-        for pr in &props {
-            let abs = exp.serial_offset + pr.value_offset;
-            if pr.name == "StaticMesh" && pr.size == 4 {
-                let r = read_i32_le(&upk.file_bytes, abs);
-                sm_name = if r > 0 {
-                    upk.exports
-                        .get((r - 1) as usize)
-                        .map(|e| upk.resolve_name(e.object_name).to_string())
-                        .unwrap_or_default()
-                } else if r < 0 {
-                    upk.imports
-                        .get((-r - 1) as usize)
-                        .map(|im| upk.resolve_name(im.object_name).to_string())
-                        .unwrap_or_default()
-                } else {
-                    String::new()
-                };
-            } else if pr.name == "Materials" && pr.tag_type == "ArrayProperty" && pr.size >= 4 {
-                let cnt = read_i32_le(&upk.file_bytes, abs).clamp(0, 16) as usize;
-                for k in 0..cnt {
-                    if 4 + (k + 1) * 4 <= pr.size {
-                        mat_refs.push(read_i32_le(&upk.file_bytes, abs + 4 + k * 4));
-                    }
-                }
+        let (mut mesh, mut material, mut hidden) = ("", "", false);
+        for p in find_export_properties(&upk, exp, &upk.file_bytes) {
+            let abs = exp.serial_offset + p.value_offset;
+            match p.name.as_str() {
+                "StaticMesh" if p.size == 4 => mesh = object_name(&upk, read_i32_le(&upk.file_bytes, abs)),
+                "Materials" if p.size >= 8 => material = object_name(&upk, read_i32_le(&upk.file_bytes, abs + 4)),
+                "HiddenGame" => hidden = upk.file_bytes[abs] != 0,
+                _ => {}
             }
         }
-        if is_sky_dome_mesh_name(&sm_name) {
-            let is_fog = mat_refs.iter().any(|&r| {
-                r > 0
-                    && upk
-                        .exports
-                        .get((r - 1) as usize)
-                        .map(|e| upk.resolve_name(e.object_name).to_ascii_lowercase().contains("fog"))
-                        .unwrap_or(false)
-            });
-            if is_fog {
-                fog_dome_smcs.push(idx);
-            } else {
-                sphere01 |= sm_name.eq_ignore_ascii_case("SkySphere01");
-                sky_smcs.push((idx, mat_refs));
-            }
+        if !is_sky_dome_mesh_name(mesh) || hidden {
+            continue;
+        }
+        if material.to_ascii_lowercase().contains("foghemisphere") {
+            haze.push(idx);
+        } else {
+            domes.push(idx);
         }
     }
-    if sphere01 {
-        fit_cap_to_sky_sphere01(&mut bright_sky);
+    if domes.is_empty() {
+        return Err("No sky dome found".into());
     }
 
-    // 2. Path A: Check whether any Sky Dome SMC already points to a MIC with an inline sky Texture2D
-    let mut direct_tex_hits = 0usize;
-    let mut direct_tex_set: HashSet<usize> = HashSet::new();
-    let mut direct_mic_set: HashSet<usize> = HashSet::new();
-    for (_, mat_refs) in &sky_smcs {
-        for &mr in mat_refs {
-            if mr > 0 {
-                let midx = (mr - 1) as usize;
-                let tex_idxs = find_mic_inline_sky_textures(&upk, midx);
-                if !tex_idxs.is_empty() {
-                    direct_mic_set.insert(midx);
-                    for ti in tex_idxs {
-                        direct_tex_set.insert(ti);
-                    }
-                }
-            }
+    // The export table entry of each new object is copied from one of the same kind where the file has it.
+    let first_of = |class: &str| upk.exports.iter().position(|e| upk.export_class_name(e) == class);
+    let pkg_tmpl_idx = upk
+        .exports
+        .iter()
+        .position(|e| upk.export_class_name(e) == "Package" && e.outer_index == 0 && e.serial_size >= 8);
+    let any_asset = ["Texture2D", "MaterialInstanceConstant", "Material", "StaticMesh"].iter().find_map(|c| first_of(c)).unwrap_or(0);
+    let mic_tmpl_idx = first_of("MaterialInstanceConstant").unwrap_or(any_asset);
+    let tex_tmpl_idx = first_of("Texture2D").unwrap_or(any_asset);
+
+    let core_pkg_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Package", 0, "Core");
+    let engine_pkg_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Package", 0, "Engine");
+    let engmat_pkg_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Package", 0, "EngineMaterials");
+    let pkg_cls_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Class", core_pkg_imp, "Package");
+    let tex_cls_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Class", engine_pkg_imp, "Texture2D");
+    let mic_cls_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Class", engine_pkg_imp, "MaterialInstanceConstant");
+    let emissive_mat_imp = ensure_import(
+        &upk,
+        &mut added_imports,
+        &mut added_names,
+        "Engine",
+        "Material",
+        engmat_pkg_imp,
+        "EmissiveTexturedMaterial",
+    );
+    let sphere = sky_sphere_ref(&upk, &mut added_imports, &mut added_names);
+
+    let base_exp_count = upk.exports.len();
+    let sky_pkg_exp1 = (base_exp_count + 1) as i32;
+    let sky_tex_exp1 = (base_exp_count + 2) as i32;
+    let sky_mic_exp1 = (base_exp_count + 3) as i32;
+    let none_i = ensure_name(&upk, &mut added_names, "None");
+
+    // Export 1: RLSwapper_Sky (Core.Package)
+    let pkg_serial = match pkg_tmpl_idx {
+        Some(i) => {
+            let e = &upk.exports[i];
+            upk.file_bytes[e.serial_offset..e.serial_offset + e.serial_size].to_vec()
         }
+        None => {
+            let mut v = (-1i32).to_le_bytes().to_vec();
+            push_fname(&mut v, none_i);
+            v
+        }
+    };
+    added_exports.push(AddedExportSpec {
+        name: "RLSwapper_Sky".into(),
+        template_exp_idx: pkg_tmpl_idx.unwrap_or(mic_tmpl_idx),
+        override_class: Some(pkg_cls_imp),
+        override_outer: Some(0),
+        clear_archetype: true,
+        serial_bytes: pkg_serial,
+    });
+
+    // Export 2: RLSwapper_Sky.Sky_D (Engine.Texture2D, single mip, inline)
+    let sky_tex_ser = sky_texture_serial(&upk, &mut added_names, pixels);
+    added_exports.push(AddedExportSpec {
+        name: "Sky_D".into(),
+        template_exp_idx: tex_tmpl_idx,
+        override_class: Some(tex_cls_imp),
+        override_outer: Some(sky_pkg_exp1),
+        clear_archetype: true,
+        serial_bytes: sky_tex_ser,
+    });
+
+    // Export 3: RLSwapper_Sky.Sky_MIC (Engine.MaterialInstanceConstant -> EngineMaterials.EmissiveTexturedMaterial)
+    let tpv_n = ensure_name(&upk, &mut added_names, "TextureParameterValues");
+    let arr_t = ensure_name(&upk, &mut added_names, "ArrayProperty");
+    let pname_n = ensure_name(&upk, &mut added_names, "ParameterName");
+    let pval_n = ensure_name(&upk, &mut added_names, "ParameterValue");
+    let name_t = ensure_name(&upk, &mut added_names, "NameProperty");
+    let obj_t = ensure_name(&upk, &mut added_names, "ObjectProperty");
+    let struct_t = ensure_name(&upk, &mut added_names, "StructProperty");
+    let guid_p = ensure_name(&upk, &mut added_names, "ExpressionGUID");
+    let guid_s = ensure_name(&upk, &mut added_names, "Guid");
+    let tex_param_n = ensure_name(&upk, &mut added_names, "Texture");
+    let parent_n = ensure_name(&upk, &mut added_names, "Parent");
+
+    let mut tpv_elem = Vec::with_capacity(124);
+    push_prop_tag(&mut tpv_elem, pname_n, name_t, 8);
+    push_fname(&mut tpv_elem, tex_param_n);
+    push_prop_tag(&mut tpv_elem, pval_n, obj_t, 4);
+    tpv_elem.extend_from_slice(&sky_tex_exp1.to_le_bytes());
+    push_prop_tag(&mut tpv_elem, guid_p, struct_t, 16);
+    push_fname(&mut tpv_elem, guid_s);
+    tpv_elem.extend_from_slice(&[0u8; 16]);
+    push_fname(&mut tpv_elem, none_i);
+
+    let mut mic_ser = Vec::with_capacity(200);
+    mic_ser.extend_from_slice(&(-1i32).to_le_bytes()); // NetIndex = -1 (matches CHN_Sky_MAT_INST)
+    push_prop_tag(&mut mic_ser, tpv_n, arr_t, (4 + tpv_elem.len()) as i32);
+    mic_ser.extend_from_slice(&1i32.to_le_bytes());
+    mic_ser.extend_from_slice(&tpv_elem);
+    push_prop_tag(&mut mic_ser, parent_n, obj_t, 4);
+    mic_ser.extend_from_slice(&emissive_mat_imp.to_le_bytes());
+    push_fname(&mut mic_ser, none_i);
+
+    added_exports.push(AddedExportSpec {
+        name: "Sky_MIC".into(),
+        template_exp_idx: mic_tmpl_idx,
+        override_class: Some(mic_cls_imp),
+        override_outer: Some(sky_pkg_exp1),
+        clear_archetype: true,
+        serial_bytes: mic_ser,
+    });
+
+    for &idx in &domes {
+        let exp = &upk.exports[idx];
+        let serial = &upk.file_bytes[exp.serial_offset..exp.serial_offset + exp.serial_size];
+        let new = rebuild_dome_component(&upk, &mut added_names, serial, sphere, sky_mic_exp1)
+            .ok_or("A sky dome has an unexpected layout")?;
+        replacements.push((idx, new));
     }
 
-    for tidx in &direct_tex_set {
-        let small = inspect_texture2d_meta(&upk, *tidx).is_some_and(|(sx, _, _, _)| sx < SKY_TEXTURE.0);
-        if small {
-            let exp = &upk.exports[*tidx];
-            let orig = &upk.file_bytes[exp.serial_offset..exp.serial_offset + exp.serial_size];
-            if let Ok((ser, _, _)) = build_single_mip_texture2d_serial_with_names(&upk, orig, &bright_sky, SKY_TEXTURE.0, SKY_TEXTURE.1, false, &mut added_names) {
-                replacements.push((*tidx, ser));
-                direct_tex_hits += 1;
-                continue;
-            }
-        }
-        if patch_single_inline_mip_in_place(&upk, *tidx, &mut mod_bytes, &bright_sky).is_ok() {
-            direct_tex_hits += 1;
-        }
-    }
-    if direct_tex_hits > 0 {
-        for midx in &direct_mic_set {
-            reset_mic_tint_in_place(&upk, *midx, &mut mod_bytes);
-        }
-    }
-
-    // 3. Path B: For procedural / color-ramp sky domes (Park_Night_P, Stadium_P, CS_P, Beach_Night_P, NeoTokyo, etc.),
-    //    synthesize RLSwapper_Sky (Package) + Sky_D (inline Texture2D) + Sky_MIC (EmissiveTexturedMaterial MIC)
-    //    and assign Sky_MIC to every sky dome StaticMeshComponent's Materials array!
-    let mut grafted_domes = 0usize;
-    if direct_tex_hits == 0 && !sky_smcs.is_empty() {
-        let pkg_tmpl_idx = upk
-            .exports
-            .iter()
-            .position(|e| upk.export_class_name(e) == "Package" && e.outer_index == 0 && e.serial_size >= 8)
-            .ok_or_else(|| format!("No Core.Package template found in {}", arena_pkg))?;
-        let mic_tmpl_idx = upk
-            .exports
-            .iter()
-            .position(|e| upk.export_class_name(e) == "MaterialInstanceConstant")
-            .ok_or_else(|| format!("No MaterialInstanceConstant template found in {}", arena_pkg))?;
-        let tex_tmpl_idx = upk
-            .exports
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| upk.export_class_name(e) == "Texture2D" && e.serial_size >= 128)
-            .find_map(|(i, e)| {
-                let nm = upk.resolve_name(e.object_name).to_ascii_lowercase();
-                if nm.ends_with("_n") || nm.contains("normal") || nm.starts_with("curve_") {
-                    return None;
-                }
-                let (sx, sy, fmt, _) = inspect_texture2d_meta(&upk, i)?;
-                if sx >= 32 && sy >= 32 && (fmt == "PF_DXT1" || fmt == "PF_DXT5") {
-                    Some(i)
-                } else {
-                    None
-                }
-            })
-            .or_else(|| {
-                upk.exports
-                    .iter()
-                    .enumerate()
-                    .find_map(|(i, e)| {
-                        (upk.export_class_name(e) == "Texture2D" && inspect_texture2d_meta(&upk, i).is_some())
-                            .then_some(i)
-                    })
-            })
-            .ok_or_else(|| format!("No Texture2D template found in {}", arena_pkg))?;
-
-        let core_pkg_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Package", 0, "Core");
-        let engine_pkg_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Package", 0, "Engine");
-        let engmat_pkg_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Package", 0, "EngineMaterials");
-        let pkg_cls_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Class", core_pkg_imp, "Package");
-        let tex_cls_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Class", engine_pkg_imp, "Texture2D");
-        let mic_cls_imp = ensure_import(&upk, &mut added_imports, &mut added_names, "Core", "Class", engine_pkg_imp, "MaterialInstanceConstant");
-        let emissive_mat_imp = ensure_import(
-            &upk,
-            &mut added_imports,
-            &mut added_names,
-            "Engine",
-            "Material",
-            engmat_pkg_imp,
-            "EmissiveTexturedMaterial",
-        );
-
-        let base_exp_count = upk.exports.len();
-        let sky_pkg_exp1 = (base_exp_count + 1) as i32;
-        let sky_tex_exp1 = (base_exp_count + 2) as i32;
-        let sky_mic_exp1 = (base_exp_count + 3) as i32;
-
-        // Export 1: RLSwapper_Sky (Core.Package)
-        let pkg_exp = &upk.exports[pkg_tmpl_idx];
-        let pkg_serial = upk.file_bytes[pkg_exp.serial_offset..pkg_exp.serial_offset + pkg_exp.serial_size].to_vec();
-        added_exports.push(AddedExportSpec {
-            name: "RLSwapper_Sky".into(),
-            template_exp_idx: pkg_tmpl_idx,
-            override_class: Some(pkg_cls_imp),
-            override_outer: Some(0),
-            clear_archetype: true,
-            serial_bytes: pkg_serial,
-        });
-
-        // Export 2: RLSwapper_Sky.Sky_D (Engine.Texture2D, single mip, inline)
-        let tex_exp = &upk.exports[tex_tmpl_idx];
-        let tex_orig_ser = &upk.file_bytes[tex_exp.serial_offset..tex_exp.serial_offset + tex_exp.serial_size];
-        let (sky_tex_ser, _, _) = build_single_mip_texture2d_serial_with_names(
-            &upk,
-            tex_orig_ser,
-            &bright_sky,
-            SKY_TEXTURE.0,
-            SKY_TEXTURE.1,
-            false,
-            &mut added_names,
-        )?;
-        added_exports.push(AddedExportSpec {
-            name: "Sky_D".into(),
-            template_exp_idx: tex_tmpl_idx,
-            override_class: Some(tex_cls_imp),
-            override_outer: Some(sky_pkg_exp1),
-            clear_archetype: true,
-            serial_bytes: sky_tex_ser,
-        });
-
-        // Export 3: RLSwapper_Sky.Sky_MIC (Engine.MaterialInstanceConstant -> EngineMaterials.EmissiveTexturedMaterial)
-        let tpv_n = ensure_name(&upk, &mut added_names, "TextureParameterValues");
-        let arr_t = ensure_name(&upk, &mut added_names, "ArrayProperty");
-        let pname_n = ensure_name(&upk, &mut added_names, "ParameterName");
-        let pval_n = ensure_name(&upk, &mut added_names, "ParameterValue");
-        let name_t = ensure_name(&upk, &mut added_names, "NameProperty");
-        let obj_t = ensure_name(&upk, &mut added_names, "ObjectProperty");
-        let struct_t = ensure_name(&upk, &mut added_names, "StructProperty");
-        let guid_p = ensure_name(&upk, &mut added_names, "ExpressionGUID");
-        let guid_s = ensure_name(&upk, &mut added_names, "Guid");
-        let tex_param_n = ensure_name(&upk, &mut added_names, "Texture");
-        let parent_n = ensure_name(&upk, &mut added_names, "Parent");
-        let none_i = ensure_name(&upk, &mut added_names, "None");
-
-        let mut tpv_elem = Vec::with_capacity(124);
-        push_prop_tag(&mut tpv_elem, pname_n, name_t, 8);
-        push_fname(&mut tpv_elem, tex_param_n);
-        push_prop_tag(&mut tpv_elem, pval_n, obj_t, 4);
-        tpv_elem.extend_from_slice(&sky_tex_exp1.to_le_bytes());
-        push_prop_tag(&mut tpv_elem, guid_p, struct_t, 16);
-        push_fname(&mut tpv_elem, guid_s);
-        tpv_elem.extend_from_slice(&[0u8; 16]);
-        push_fname(&mut tpv_elem, none_i);
-
-        let mut mic_ser = Vec::with_capacity(200);
-        mic_ser.extend_from_slice(&(-1i32).to_le_bytes()); // NetIndex = -1 (matches CHN_Sky_MAT_INST)
-        push_prop_tag(&mut mic_ser, tpv_n, arr_t, (4 + tpv_elem.len()) as i32);
-        mic_ser.extend_from_slice(&1i32.to_le_bytes());
-        mic_ser.extend_from_slice(&tpv_elem);
-        push_prop_tag(&mut mic_ser, parent_n, obj_t, 4);
-        mic_ser.extend_from_slice(&emissive_mat_imp.to_le_bytes());
-        push_fname(&mut mic_ser, none_i);
-
-        added_exports.push(AddedExportSpec {
-            name: "Sky_MIC".into(),
-            template_exp_idx: mic_tmpl_idx,
-            override_class: Some(mic_cls_imp),
-            override_outer: Some(sky_pkg_exp1),
-            clear_archetype: true,
-            serial_bytes: mic_ser,
-        });
-
-        // Rebind every sky dome StaticMeshComponent's Materials slots to Sky_MIC
-        let mats_n = ensure_name(&upk, &mut added_names, "Materials");
-        for &(smc_idx, _) in &sky_smcs {
-            let exp = &upk.exports[smc_idx];
-            let props = find_export_properties(&upk, exp, &mod_bytes);
-            if let Some(mp) = props.iter().find(|p| p.name == "Materials" && p.tag_type == "ArrayProperty" && p.size >= 8) {
-                let abs = exp.serial_offset + mp.value_offset;
-                let cnt = read_i32_le(&mod_bytes, abs).clamp(1, 16) as usize;
-                for k in 0..cnt {
-                    if 4 + (k + 1) * 4 <= mp.size {
-                        write_i32_le(&mut mod_bytes, abs + 4 + k * 4, sky_mic_exp1);
-                    }
-                }
-                grafted_domes += 1;
-            } else {
-                let mut smc_ser = upk.file_bytes[exp.serial_offset..exp.serial_offset + exp.serial_size].to_vec();
-                if let Some((_, props_end, _)) = find_props_bounds_extra(&upk, &added_names, &smc_ser) {
-                    if props_end >= 8 {
-                        let mut mat_prop = Vec::with_capacity(32);
-                        push_prop_tag(&mut mat_prop, mats_n, arr_t, 8);
-                        mat_prop.extend_from_slice(&1i32.to_le_bytes());
-                        mat_prop.extend_from_slice(&sky_mic_exp1.to_le_bytes());
-                        let ins = props_end - 8;
-                        smc_ser.splice(ins..ins, mat_prop);
-                        replacements.push((smc_idx, smc_ser));
-                        grafted_domes += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    // 4. Optional cloud / fog hemisphere hiding & sky light brightness adjustment
-    let mut light_hits = 0usize;
-    let transparent_cloud = RgbaImage::from_pixel(16, 16, Rgba([0, 0, 0, 0]));
+    // Optional cloud / haze hiding and sky light brightness.
     if hide_clouds {
         let hidden_n = ensure_name(&upk, &mut added_names, "HiddenGame");
         let bool_t = ensure_name(&upk, &mut added_names, "BoolProperty");
-        for &fog_idx in &fog_dome_smcs {
+        for &fog_idx in &haze {
             let exp = &upk.exports[fog_idx];
             let mut ser = upk.file_bytes[exp.serial_offset..exp.serial_offset + exp.serial_size].to_vec();
             if let Some((_, props_end, props)) = find_props_bounds_extra(&upk, &added_names, &ser) {
@@ -856,8 +804,9 @@ pub fn inject_custom_sky_into_arena(
                 }
             }
         }
+        let transparent_cloud = RgbaImage::from_pixel(16, 16, Rgba([0, 0, 0, 0]));
         for (idx, exp) in upk.exports.iter().enumerate() {
-            if upk.export_class_name(exp) != "Texture2D" || direct_tex_set.contains(&idx) {
+            if upk.export_class_name(exp) != "Texture2D" {
                 continue;
             }
             let full_low = upk.full_export_path(idx + 1).to_ascii_lowercase();
@@ -889,28 +838,19 @@ pub fn inject_custom_sky_into_arena(
         for exp in &upk.exports {
             let cls = upk.export_class_name(exp);
             if cls == "SkyLightComponent" || cls == "SkyLightVolumeComponent_TA" || cls == "DominantDirectionalLightComponent" {
-                let props = find_export_properties(&upk, exp, &mod_bytes);
-                for p in props {
-                    if matches!(p.name.as_str(), "Brightness" | "LowerBrightness")
-                        && p.tag_type == "FloatProperty"
-                        && p.size == 4
-                    {
+                for p in find_export_properties(&upk, exp, &mod_bytes) {
+                    if matches!(p.name.as_str(), "Brightness" | "LowerBrightness") && p.tag_type == "FloatProperty" && p.size == 4 {
                         let abs = exp.serial_offset + p.value_offset;
                         if abs + 4 <= mod_bytes.len() {
                             let cur = read_f32_le(&mod_bytes, abs);
                             if cur.is_finite() {
                                 write_f32_le(&mut mod_bytes, abs, (cur * brightness_scale).clamp(0.0, 20.0));
-                                light_hits += 1;
                             }
                         }
                     }
                 }
             }
         }
-    }
-
-    if direct_tex_hits == 0 && grafted_domes == 0 {
-        return Err(format!("No sky dome mesh or sky texture found in {}", arena_pkg));
     }
 
     let built = rebuild_upk_full_to_vec(
@@ -926,43 +866,7 @@ pub fn inject_custom_sky_into_arena(
     verify_written_upk(&built, &target_path, None)?;
     ensure_pristine_before_swap(&target_path)?;
     fs::write(&target_path, built).map_err(|e| e.to_string())?;
-    clear_rl_texture_cache();
-
-    let mode_lbl = if direct_tex_hits > 0 {
-        format!("{} sky tex", direct_tex_hits)
-    } else {
-        format!("{} sky dome(s)", grafted_domes)
-    };
-    Ok(format!(
-        "Applied Custom Sky to {} ({}, {} lights)",
-        arena_pkg, mode_lbl, light_hits
-    ))
-}
-
-/// Batch-applies `sky_img` to multiple arena packages with live progress callback.
-pub fn inject_custom_sky_batch<F>(
-    cooked_dir: &Path,
-    arenas: &[(String, String)],
-    sky_img: &RgbaImage,
-    brightness_scale: f32,
-    hide_clouds: bool,
-    mut on_progress: F,
-) -> Result<(Vec<(String, String)>, Vec<String>), String>
-where
-    F: FnMut(usize, usize, &str),
-{
-    ensure_rl_closed_for_write(cooked_dir)?;
-    let mut succeeded = Vec::new();
-    let mut skipped = Vec::new();
-    let total = arenas.len();
-    for (idx, (title, pkg)) in arenas.iter().enumerate() {
-        on_progress(idx + 1, total, title);
-        match inject_custom_sky_into_arena(cooked_dir, pkg, sky_img, brightness_scale, hide_clouds) {
-            Ok(_) => succeeded.push((title.clone(), pkg.clone())),
-            Err(e) => skipped.push(format!("{}: {}", title, e)),
-        }
-    }
-    Ok((succeeded, skipped))
+    Ok(domes.len())
 }
 
 

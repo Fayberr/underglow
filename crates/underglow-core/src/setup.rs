@@ -17,7 +17,7 @@ use rl_swapper::map_editor::apply_arena_look_everywhere;
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
-    inject_custom_sky_batch, inject_custom_sky_into_arena, inject_custom_splash_bmp, hide_demolition_effect, list_sky_arenas,
+    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect,
     HudStudioConfig, RL_FLAG_ASPECT,
 };
 use rl_swapper::upk_engine::{
@@ -114,13 +114,13 @@ pub struct PictureOp {
     pub image: String,
 }
 
-/// Which arenas a sky goes into when it is not meant for one in particular.
+/// A sky is for every map. Setups from before 0.2.17 may still name single arenas here.
 pub const ALL_ARENAS: &str = "*";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkyOp {
-    /// Arena file name, or `ALL_ARENAS`. A single arena wins over the entry for all of them.
+    /// `ALL_ARENAS`. Older setups may hold an arena file name, which now also means every map.
     pub arena: String,
     /// A 360 degree picture, twice as wide as it is tall.
     pub image: String,
@@ -235,10 +235,14 @@ impl Setup {
             + usize::from(self.map.is_some())
             + usize::from(self.arena_look.is_some())
             + self.pictures.len()
-            + self.skies.len()
+            + usize::from(self.sky().is_some())
             + usize::from(self.loading.is_some())
             + self.sounds.len()
             + usize::from(self.hide_demolitions)
+    }
+    /// The sky that goes over every map: the one for all arenas, else the first of an older setup's single ones.
+    pub fn sky(&self) -> Option<&SkyOp> {
+        self.skies.iter().find(|s| s.arena == ALL_ARENAS).or_else(|| self.skies.first())
     }
     /// Every imported sound reference, like `images_mut`.
     pub fn sounds_mut(&mut self) -> impl Iterator<Item = &mut String> {
@@ -423,34 +427,16 @@ pub fn apply_picture(install: &Install, journal: &mut Journal, catalog: &[Catalo
 }
 
 pub fn apply_sky(install: &Install, journal: &mut Journal, op: &SkyOp) -> OpResult {
-    let arenas = list_sky_arenas(&install.cooked);
-    let wanted: Vec<(String, String)> = arenas
-        .into_iter()
-        .filter(|(_, file)| op.arena == ALL_ARENAS || file.eq_ignore_ascii_case(&op.arena))
-        .collect();
-    let label = match wanted.as_slice() {
-        [(title, _)] if op.arena != ALL_ARENAS => format!("Sky for {title}"),
-        _ => "Sky for every arena".to_string(),
-    };
-    run_op(install, journal, &label, || {
+    run_op(install, journal, "Sky on every map", || {
         let img = assets::load(&op.image)?;
-        let brightness = op.brightness.clamp(0.2, 2.5);
-        // Only arena names found in the game folder reach the engine, never the text of a preset.
-        match wanted.as_slice() {
-            [] => Err("This arena is not in your game folder".into()),
-            [(_, file)] => inject_custom_sky_into_arena(&install.cooked, file, &img, brightness, op.hide_clouds),
-            many => {
-                let (done, skipped) =
-                    inject_custom_sky_batch(&install.cooked, many, &img, brightness, op.hide_clouds, |_, _, _| {})?;
-                for s in &skipped {
-                    crate::paths::log(&format!("sky skipped: {s}"));
-                }
-                if done.is_empty() {
-                    return Err(skipped.first().cloned().unwrap_or_else(|| "No arena took the sky".into()));
-                }
-                Ok(format!("Sky on {} arenas, {} could not take it", done.len(), skipped.len()))
-            }
+        let (done, failed) = inject_sky_everywhere(&install.cooked, &img, op.brightness.clamp(0.2, 2.5), op.hide_clouds)?;
+        for f in &failed {
+            crate::paths::log(&format!("sky skipped: {f}"));
         }
+        Ok(match failed.len() {
+            0 => format!("Sky on every map ({done} files)"),
+            n => format!("Sky on {done} map files, {n} could not take it"),
+        })
     })
 }
 
@@ -530,14 +516,11 @@ pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
         let r = apply_picture(install, journal, catalog, p);
         step(r, &mut rep, &mut done);
     }
-    // The sky for every arena goes first, so a single arena's own sky wins.
-    let (everywhere, single): (Vec<&SkyOp>, Vec<&SkyOp>) = setup.skies.iter().partition(|s| s.arena == ALL_ARENAS);
-    for sky in everywhere.into_iter().chain(single) {
+    if let Some(sky) = setup.sky() {
         let r = apply_sky(install, journal, sky);
         step(r, &mut rep, &mut done);
     }
-    // After the skies: the chosen arena goes over the others as it is then, sky included. A sky for another single
-    // arena is replaced by it.
+    // After the sky: the chosen arena goes over the others as it is then, so the custom sky stays on all of them.
     if let Some(a) = &setup.arena_look {
         let r = apply_arena_look(install, journal, a);
         step(r, &mut rep, &mut done);
@@ -614,6 +597,12 @@ mod tests {
         s.skies.push(SkyOp { arena: ALL_ARENAS.into(), image: "s".into(), brightness: 1.0, hide_clouds: false });
         s.loading = Some(LoadingOp { image: "l".into(), map_screens: true, startup: false });
         assert_eq!(s.game_change_count(), 3);
+        // An older setup with a second, single-arena sky still counts one sky: the one for every arena.
+        s.skies.push(SkyOp { arena: "CS_P.upk".into(), image: "s".into(), brightness: 1.0, hide_clouds: true });
+        assert_eq!(s.game_change_count(), 3);
+        assert_eq!(s.sky().map(|k| k.hide_clouds), Some(false));
+        s.skies.remove(0);
+        assert_eq!(s.sky().map(|k| k.arena.as_str()), Some("CS_P.upk"));
         assert_eq!(s.asset_ids(), vec!["l".to_string(), "p".to_string(), "s".to_string()]);
         for image in s.images_mut() {
             *image = "x".into();

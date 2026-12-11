@@ -425,7 +425,6 @@ export const api = {
   ballLookImage: (name: string) => call<string>("ball_look_image", { name }),
   decalTemplate: (car: string) => call<string>("decal_template", { car }),
   ballTemplate: () => call<string>("ball_template"),
-  skyArenas: () => call<Arena[]>("sky_arenas"),
   arenaLooks: () => call<Arena[]>("arena_looks"),
   skyLookImage: (name: string) => call<string>("sky_look_image", { name }),
   borderPreview: (itemId: number, image: string) => call<ArrayBuffer>("border_preview", { itemId, image }),

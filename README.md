@@ -11,7 +11,7 @@ This is an early version. Most features have not been tested in game yet.
 - **Item swaps.** Show any car, wheels, boost, goal explosion, topper and more in place of an item you own, with a paint color, a second color on items that have one, and glow strength.
 - **Custom decals.** Paint over a decal you own with your own image, with a live 3D preview on the car body and a choice of paint finish. Any custom decal can also be turned into an AlphaConsole pack.
 - **Ball and boost meter.** Ready-made ball looks or your own image, and a fully recolorable boost meter with a live preview.
-- **Skies, pictures and sounds.** Your own sky per arena, your own image on banners, avatar borders, antenna flags and loading screens, and swapped or muted game sounds.
+- **Skies, pictures and sounds.** One sky of your own over every map, your own image on banners, avatar borders, antenna flags and loading screens, and swapped or muted game sounds.
 - **Graphics presets.** Darker textures, more frames per second or a cleaner look, written to the game's own settings file and undone with one click.
 - **Match stats.** Live score with your team's boost, wins, losses, streak and goals for the session, a saved match history, a small overlay over the game, and your own sound when you score, save, demo, win or lose. All of it comes from the match data Rocket League itself shares on your PC; Underglow only reads it.
 - **Workshop maps.** Browse and download workshop maps, or add your own files. The chosen map loads in place of Underpass in free play.

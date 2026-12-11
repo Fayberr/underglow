@@ -159,7 +159,7 @@ export function MapsPage() {
             <div className="section">
               <h2 className="section-title">Every arena looks like</h2>
               <p className="small" style={{ marginTop: 0, maxWidth: 640 }}>
-                Pick an arena and every standard-size arena turns into it: field, stands and surroundings. The field keeps its size, so play does not change. A sky you set for this arena or for every arena comes along; skies for single other arenas give way to it. Hoops, Dropshot, Labs and other odd-shaped maps stay as they are.
+                Pick an arena and every standard-size arena turns into it: field, stands and surroundings. The field keeps its size, so play does not change. A custom sky stays on every map. Hoops, Dropshot, Labs and other odd-shaped maps stay as they are.
               </p>
               <div className="chips">
                 <button className="chip text" aria-pressed={!look} onClick={() => updateSetup((s) => ({ ...s, arenaLook: null }))}>

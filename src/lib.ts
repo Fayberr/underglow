@@ -86,7 +86,7 @@ export function setupSummary(s: Setup): string {
   if (s.ball) parts.push("ball");
   if (s.hud) parts.push("boost meter");
   if (s.pictures.length) parts.push(plural(s.pictures.length, "picture"));
-  if (s.skies.length) parts.push(plural(s.skies.length, "sky", "skies"));
+  if (s.skies.length) parts.push("sky");
   if (s.loading) parts.push("loading screen");
   if (s.sounds.length) parts.push(plural(s.sounds.length, "sound"));
   if (s.map) parts.push("map");
@@ -97,7 +97,7 @@ export function setupSummary(s: Setup): string {
 }
 
 export const gameChangeCount = (s: Setup) =>
-  s.swaps.length + s.decals.length + s.pictures.length + s.skies.length + s.sounds.length + (s.ball ? 1 : 0) + (s.hud ? 1 : 0) + (s.loading ? 1 : 0) + (s.map ? 1 : 0) + (s.arenaLook ? 1 : 0) + (s.hideDemolitions ? 1 : 0);
+  s.swaps.length + s.decals.length + s.pictures.length + (s.skies.length ? 1 : 0) + s.sounds.length + (s.ball ? 1 : 0) + (s.hud ? 1 : 0) + (s.loading ? 1 : 0) + (s.map ? 1 : 0) + (s.arenaLook ? 1 : 0) + (s.hideDemolitions ? 1 : 0);
 
 /** One entry per thing whose sound can change. */
 export const soundKey = ({ target }: { target: SoundTarget }) => (target.kind === "item" ? `i${target.itemId}` : `b${target.file}`);

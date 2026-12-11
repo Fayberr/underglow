@@ -29,7 +29,7 @@ use underglow_core::rl_swapper::icon_system::IconCacheManager;
 use underglow_core::rl_swapper::map_editor::list_arena_looks;
 use underglow_core::rl_swapper::mesh_3d::{load_car_body_mesh, DecalPaintFinish};
 use underglow_core::rl_swapper::studio_builders::{
-    ball_preset_palette, generate_ball_in_colours, generate_builtin_ball_look_for_cooked, generate_procedural_sky, list_sky_arenas, render_boost_meter_preview, BoostLook, HudStudioConfig, BUILTIN_BALL_LOOKS,
+    ball_preset_palette, generate_ball_in_colours, generate_builtin_ball_look_for_cooked, generate_procedural_sky, render_boost_meter_preview, BoostLook, HudStudioConfig, BUILTIN_BALL_LOOKS,
     SKY_PRESETS,
 };
 use underglow_core::rl_swapper::templates::{generate_ball_template, generate_decal_template_for_car};
@@ -504,23 +504,6 @@ async fn ball_template(app: AppHandle) -> Result<String, String> {
 struct Arena {
     file: String,
     name: String,
-}
-
-/// Arenas in this install that have a sky we know how to find.
-#[tauri::command]
-async fn sky_arenas(app: AppHandle) -> Result<Vec<Arena>, String> {
-    blocking(app, |_, st| {
-        let mut v: Vec<Arena> = st
-            .install()
-            .map(|i| list_sky_arenas(&i.cooked))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(name, file)| Arena { file, name })
-            .collect();
-        v.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(v)
-    })
-    .await
 }
 
 /// Standard-size arenas in this install whose look can go onto all the others.
@@ -1091,7 +1074,6 @@ pub fn run() {
             ball_palette,
             ball_color_image,
             ball_template,
-            sky_arenas,
             arena_looks,
             sky_look_image,
             border_preview,
