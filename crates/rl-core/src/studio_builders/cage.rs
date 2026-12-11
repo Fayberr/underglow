@@ -250,7 +250,6 @@ fn set_streaming(
             override_class: Some(class),
             override_outer: Some((world + 1) as i32),
             clear_archetype: true,
-            override_flags: None,
             serial_bytes: ser,
         });
     }

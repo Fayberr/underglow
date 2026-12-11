@@ -723,7 +723,6 @@ fn inject_sky_into_file(
         override_class: Some(pkg_cls_imp),
         override_outer: Some(0),
         clear_archetype: true,
-        override_flags: None,
         serial_bytes: pkg_serial,
     });
 
@@ -735,7 +734,6 @@ fn inject_sky_into_file(
         override_class: Some(tex_cls_imp),
         override_outer: Some(sky_pkg_exp1),
         clear_archetype: true,
-        override_flags: None,
         serial_bytes: sky_tex_ser,
     });
 
@@ -777,7 +775,6 @@ fn inject_sky_into_file(
         override_class: Some(mic_cls_imp),
         override_outer: Some(sky_pkg_exp1),
         clear_archetype: true,
-        override_flags: None,
         serial_bytes: mic_ser,
     });
 

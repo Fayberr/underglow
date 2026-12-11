@@ -1132,8 +1132,6 @@ pub struct AddedExportSpec {
     pub override_class: Option<i32>,
     pub override_outer: Option<i32>,
     pub clear_archetype: bool,
-    /// Object flags to write instead of the copied ones (writer offset 24 of an entry). The class decides the flags.
-    pub override_flags: Option<u64>,
     pub serial_bytes: Vec<u8>,
 }
 
@@ -1319,9 +1317,6 @@ pub fn rebuild_upk_full_to_vec(
             write_i32_le(&mut raw_e, 16, 0); // Instance = 0
             if spec.clear_archetype {
                 write_i32_le(&mut raw_e, 20, 0);
-            }
-            if let Some(flags) = spec.override_flags {
-                write_i64_le(&mut raw_e, 24, flags as i64);
             }
             write_i32_le(&mut raw_e, 32, added_locs[i].1 as i32);
             write_i64_le(&mut raw_e, 36, added_locs[i].0 as i64); // will shift by header_delta below
@@ -1605,7 +1600,6 @@ pub fn rebuild_upk_with_mod_resized_added_and_names_to_vec(
             override_class: None,
             override_outer: None,
             clear_archetype: false,
-            override_flags: None,
             serial_bytes: ser.clone(),
         })
         .collect();

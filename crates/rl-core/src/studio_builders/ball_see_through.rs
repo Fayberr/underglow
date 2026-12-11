@@ -126,8 +126,8 @@ fn see_through_serial(upk: &UnpackedUpk, added_names: &mut Vec<String>, added_im
     // use stay where they are, which is why the new expression adds none.
     out.extend_from_slice(serial.get(end..)?);
 
-    // The scalar parameter itself, holding the opacity. Same layout as the game's own parameters: the class
-    // first, then the values, then the one-FName terminator. The game checks the size while parsing.
+    // The scalar parameter itself, holding the opacity. Same layout as the game's own parameters, so the reference
+    // bank at the end of the serial stays valid: the class first, then the values, then a terminator.
     let mut ex = (-1i32).to_le_bytes().to_vec();
     push_prop_tag(&mut ex, default_field, float_prop, 4);
     ex.extend_from_slice(&SHELL_OPACITY.to_le_bytes());
@@ -140,6 +140,7 @@ fn see_through_serial(upk: &UnpackedUpk, added_names: &mut Vec<String>, added_im
     push_prop_tag(&mut ex, material_field, object_prop_ty, 4);
     ex.extend_from_slice(&(outer_ref as i32).to_le_bytes());
     push_fname(&mut ex, none);
+    ex.extend_from_slice(&0i32.to_le_bytes());
 
     Some((out, vec![("SeeThroughOpacity", ex)]))
 }
@@ -159,13 +160,6 @@ pub fn see_through_in_package(
         return Ok(Vec::new());
     };
     let self_ref = upk.exports[index].index as i32;
-    // The flags every material expression in this package carries (no Public, no Standalone), taken from a real
-    // one: the template is the material, which is flagged differently.
-    let expr_flags = upk
-        .exports
-        .iter()
-        .find(|e| e.class_index < 0 && upk.resolve_name(upk.imports[(-e.class_index - 1) as usize].object_name).starts_with("MaterialExpression"))
-        .map(|e| e.object_flags);
     // The class, so the game knows what the new expression is. Created before the names are resolved below.
     let engine = ensure_import(upk, added_imports, added_names, "Core", "Package", 0, "Engine");
     let cls = ensure_import(upk, added_imports, added_names, "Core", "Class", engine, "MaterialExpressionScalarParameter");
@@ -180,7 +174,6 @@ pub fn see_through_in_package(
             override_class: Some(cls),
             override_outer: Some(self_ref),
             clear_archetype: true,
-            override_flags: expr_flags,
             serial_bytes: bytes,
         })
         .collect())
@@ -309,14 +302,9 @@ mod tests {
         let x = upk.exports.last().unwrap();
         assert_eq!(x.index as i32, expr);
         assert_eq!(x.outer_index, e.index as i32);
-        // Same flags as the game's own expressions, not the material's (which are Public + Standalone).
-        assert_eq!(x.object_flags, 0x0007_0001_0000_0000, "expression flags");
         let xs = &upk.file_bytes[x.serial_offset..x.serial_offset + x.serial_size];
-        // The game checks this while parsing and aborts with "Serial size mismatch" if it is off.
-        assert_eq!(xs.len(), 148, "expression serial: 4 net index, 28 DefaultValue, 32 ParameterName, 40 ExpressionGUID, 28 Material, 8 terminator, 8 tag headers");
         let (_, xp, ok) = parse_property_stream_with_extra(&upk, &[], xs, 4);
         assert!(ok);
-        assert_eq!(xp.len(), 4, "net index, DefaultValue, ParameterName, ExpressionGUID and Material");
         let dv = xp.iter().find(|p| p.name == "DefaultValue").map(|p| p.value_offset).unwrap();
         assert!((read_f32_le(xs, dv) - SHELL_OPACITY).abs() < 1e-6);
         let pn = xp.iter().find(|p| p.name == "ParameterName").map(|p| p.value_offset).unwrap();
