@@ -1,7 +1,7 @@
 {
   "name": "underglow",
   "private": true,
-  "version": "0.2.21",
+  "version": "0.2.22",
   "license": "SEE LICENSE IN LICENSE.md",
   "type": "module",
   "scripts": {
