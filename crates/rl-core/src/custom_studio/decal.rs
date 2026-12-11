@@ -1471,8 +1471,7 @@ pub fn inject_alphaconsole_decal_with_options(
         }
         let built_sel = rebuild_upk_selective_chunks_to_vec(&orig_raw, &upk, &mod_bytes, &upk.key)?;
         verify_written_upk(&built_sel, &target_path, None)?;
-        ensure_pristine_before_swap(&target_path)?;
-        fs::write(&target_path, built_sel).map_err(|e| e.to_string())?;
+        write_game_file(&target_path, built_sel)?;
         clear_rl_texture_cache();
         return Ok(format!("Injected '{}' into {} ({} mips)", pack.name, target_decal_pkg, p));
     }
@@ -1487,8 +1486,7 @@ pub fn inject_alphaconsole_decal_with_options(
         &upk.key,
     )?;
     verify_written_upk(&built, &target_path, None)?;
-    ensure_pristine_before_swap(&target_path)?;
-    fs::write(&target_path, built).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, built)?;
     clear_rl_texture_cache();
 
     let layer_cnt = [pack.skin_img.is_some(), pack.mask_img.is_some(), pack.diffuse_base_img.is_some()]

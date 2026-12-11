@@ -4,7 +4,7 @@
 use crate::icon_system::extract_texture_from_upk;
 use crate::upk_engine::{
     aes_ctr_crypt, aes_ecb_decrypt, aes_ecb_encrypt, bak_path_for, clear_rl_texture_cache,
-    decrypt_upk_header, ensure_pristine_before_swap, get_appdata_dir, parse_chunk_table,
+    decrypt_upk_header, get_appdata_dir, parse_chunk_table, write_game_file,
     parse_upk_prefix, restore_single_package,
 };
 use image::{imageops::FilterType, DynamicImage, Rgba, RgbaImage};
@@ -274,9 +274,6 @@ pub fn swap_standard_map(
                 let _ = restore_single_package(&t_path);
                 return 1;
             }
-            if ensure_pristine_before_swap(&t_path).is_err() {
-                return 0;
-            }
             let t_bak = bak_path_for(&t_path);
             let key_src = if t_bak.is_file() { &t_bak } else { &t_path };
             let Ok(t_raw) = fs::read(key_src) else { return 0 };
@@ -285,7 +282,7 @@ pub fn swap_standard_map(
                 return 0;
             };
             if let Ok(rekeyed) = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key) {
-                if fs::write(&t_path, &rekeyed).is_ok() {
+                if write_game_file(&t_path, &rekeyed).is_ok() {
                     return 1;
                 }
             }
@@ -376,14 +373,13 @@ pub fn apply_arena_look_everywhere(cooked_dir: &Path, donor: &str) -> Result<(us
         .par_iter()
         .map(|t_name| {
             let t_path = cooked_dir.join(t_name);
-            ensure_pristine_before_swap(&t_path)?;
             let t_bak = bak_path_for(&t_path);
             let key_src = if t_bak.is_file() { t_bak } else { t_path.clone() };
             let t_raw = fs::read(&key_src).map_err(|e| format!("{t_name}: {e}"))?;
             let t_pfx = parse_upk_prefix(&t_raw).map_err(|e| format!("{t_name}: {e}"))?;
             let (_, t_key, _) = decrypt_upk_header(&key_src, &t_raw, &t_pfx).map_err(|e| format!("{t_name}: {e}"))?;
             let out = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key).map_err(|e| format!("{t_name}: {e}"))?;
-            fs::write(&t_path, out).map_err(|e| format!("{t_name}: {e}"))
+            write_game_file(&t_path, out).map_err(|e| format!("{t_name}: {e}"))
         })
         .collect();
     clear_rl_texture_cache();

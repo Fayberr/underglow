@@ -138,8 +138,7 @@ pub fn inject_custom_antenna_flag(
         target_guid,
     )?;
     verify_written_upk(&final_bytes, &target_path, Some(&target_antenna.asset_path))?;
-    ensure_pristine_before_swap(&target_path)?;
-    fs::write(&target_path, final_bytes).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, final_bytes)?;
     clear_rl_texture_cache();
 
     Ok(format!(
@@ -306,8 +305,7 @@ pub(super) fn patch_single_loading_pkg(cooked_dir: &Path, pkg_name: &str, screen
         )?
     };
     verify_written_upk(&built, &target_path, None)?;
-    ensure_pristine_before_swap(&target_path)?;
-    fs::write(&target_path, built).map_err(|e| e.to_string())
+    write_game_file(&target_path, built)
 }
 
 /// Injects a 16:9 `screen_img` into `GFx_LoadingScreen_SF.upk`, a single `*_MapImage_SF.upk`, or all map images.

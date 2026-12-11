@@ -394,18 +394,64 @@ fn prepare_online<P: FnMut(usize, usize, &str)>(
     progress: P,
 ) -> Result<PlayOutcome, String> {
     let mut out = PlayOutcome::default();
+    let restored = if opts.keep_changes {
+        replay_setup(install, journal, catalog, setup, progress, &mut out)
+    } else {
+        let r = journal.restore_all(install);
+        journal.save()?;
+        out.notes.extend(restore_note(&r));
+        let ok = r.failed.is_empty();
+        out.restore = Some(r);
+        ok
+    };
+    if !restored {
+        out.message = "Some game files could not be restored, so the game was not started".into();
+    }
+    Ok(out)
+}
+
+/// What a setup writes into the game folder, as one value: the setup itself, the game build it is written for, and the
+/// Underglow build writing it (a new version may write the same setup differently).
+fn setup_fingerprint(install: &Install, setup: &Setup) -> String {
+    let app = std::env::current_exe().ok().and_then(|p| fs::metadata(p).ok()).map(|m| {
+        let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        (m.len(), at)
+    });
+    let json = serde_json::to_string(setup).unwrap_or_default();
+    crate::util::sha256_bytes(format!("{}|{app:?}|{json}", install.build_fingerprint()).as_bytes())
+}
+
+/// Puts the originals back and the whole setup in, unless the game folder already holds exactly this setup: then
+/// both steps would end where they started, and Play skips them.
+fn replay_setup<P: FnMut(usize, usize, &str)>(
+    install: &Install,
+    journal: &mut Journal,
+    catalog: &[CatalogItem],
+    setup: &Setup,
+    progress: P,
+    out: &mut PlayOutcome,
+) -> bool {
+    let fingerprint = setup_fingerprint(install, setup);
+    if journal.still_applied(install, &fingerprint) {
+        crate::paths::log("setup unchanged and still in the game, nothing rewritten");
+        out.notes.push("Your setup was already in the game, so nothing had to be written.".into());
+        return true;
+    }
     // Replay from originals so the game matches the setup exactly.
     let r = journal.restore_all(install);
-    journal.save()?;
+    let _ = journal.save();
     out.notes.extend(restore_note(&r));
     let restored = r.failed.is_empty();
     out.restore = Some(r);
     if !restored {
-        out.message = "Some game files could not be restored, so the game was not started".into();
-    } else if opts.keep_changes {
-        apply_setup(install, journal, catalog, setup, progress, &mut out);
+        return false;
     }
-    Ok(out)
+    apply_setup(install, journal, catalog, setup, progress, out);
+    if out.apply.as_ref().is_some_and(|a| a.failed() == 0) {
+        journal.mark_applied(fingerprint);
+        let _ = journal.save();
+    }
+    true
 }
 
 fn apply_setup<P: FnMut(usize, usize, &str)>(
@@ -470,12 +516,7 @@ pub fn play_offline<P: FnMut(usize, usize, &str)>(
         set_epic_noeac(true)?;
     }
     let mut out = PlayOutcome::default();
-    // Replay from originals so the game matches the setup exactly.
-    let r = journal.restore_all(install);
-    journal.save()?;
-    out.notes.extend(restore_note(&r));
-    out.restore = Some(r);
-    apply_setup(install, journal, catalog, setup, progress, &mut out);
+    replay_setup(install, journal, catalog, setup, progress, &mut out);
     if let (Some(wanted), Some(root)) = (&setup.plugins, crate::bakkes::data_root().filter(|r| r.is_dir())) {
         if let Err(e) = crate::bakkes::set_enabled_set_in(&root, wanted) {
             out.notes.push(format!("Plugin choices were not applied: {e}"));

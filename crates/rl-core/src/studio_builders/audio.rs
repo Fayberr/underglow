@@ -260,8 +260,7 @@ pub fn swap_item_audio_only(
         &target_upk.key,
     )?;
     verify_written_upk(&built, &target_path, None)?;
-    ensure_pristine_before_swap(&target_path)?;
-    fs::write(&target_path, built).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, built)?;
     Ok(format!(
         "Swapped audio: {} ({}) -> {} (visuals untouched)",
         donor_audio.bank_name, donor_audio.start_event, target_pkg_name
@@ -531,8 +530,7 @@ pub fn swap_bnk_audio_streams(
 
     parse_bnk_chunks(&out)?;
     let target_live = cooked_dir.join(target_bnk);
-    ensure_pristine_before_swap(&target_live)?;
-    fs::write(&target_live, &out).map_err(|e| format!("Failed writing {}: {e}", target_bnk))?;
+    write_game_file(&target_live, &out).map_err(|e| format!("Failed writing {}: {e}", target_bnk))?;
     Ok(format!(
         "Swapped {} Wwise sound stream(s): {} -> {}",
         target_entries.len(),
@@ -1369,8 +1367,7 @@ pub fn inject_custom_sound_into_bnk(
     }
 
     parse_bnk_chunks(&out)?;
-    ensure_pristine_before_swap(&target_live)?;
-    fs::write(&target_live, &out).map_err(|e| format!("Failed writing {}: {e}", target_bnk))?;
+    write_game_file(&target_live, &out).map_err(|e| format!("Failed writing {}: {e}", target_bnk))?;
     let fname = custom_audio_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -1397,8 +1394,7 @@ pub fn mute_bnk_bank(cooked_dir: &Path, target_bnk: &str) -> Result<String, Stri
     out.extend_from_slice(bkhd);
     parse_bnk_chunks(&out)?;
     let target_live = cooked_dir.join(target_bnk);
-    ensure_pristine_before_swap(&target_live)?;
-    fs::write(&target_live, &out).map_err(|e| format!("Failed muting {}: {e}", target_bnk))?;
+    write_game_file(&target_live, &out).map_err(|e| format!("Failed muting {}: {e}", target_bnk))?;
     Ok(format!("Muted {} (restorable anytime)", target_bnk))
 }
 

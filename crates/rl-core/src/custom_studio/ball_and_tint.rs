@@ -88,8 +88,7 @@ pub fn inject_alphaconsole_ball(
         &upk.key,
     )?;
     verify_written_upk(&built, &target_path, None)?;
-    ensure_pristine_before_swap(&target_path)?;
-    fs::write(&target_path, built).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, built)?;
     clear_rl_texture_cache();
     Ok(format!(
         "Injected '{}' Ball ({}, {} mips) into GameInfo_Soccar_SF.upk",

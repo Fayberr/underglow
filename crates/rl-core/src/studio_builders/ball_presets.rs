@@ -285,8 +285,7 @@ pub(super) fn patch_single_ball_mode_pkg(
         &upk.key,
     )?;
     verify_written_upk(&built, pkg_path, None)?;
-    ensure_pristine_before_swap(pkg_path)?;
-    fs::write(pkg_path, built).map_err(|e| e.to_string())?;
+    write_game_file(pkg_path, built)?;
     Ok(true)
 }
 

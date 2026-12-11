@@ -864,8 +864,7 @@ fn inject_sky_into_file(
         &upk.key,
     )?;
     verify_written_upk(&built, &target_path, None)?;
-    ensure_pristine_before_swap(&target_path)?;
-    fs::write(&target_path, built).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, built)?;
     Ok(domes.len())
 }
 

@@ -1037,7 +1037,6 @@ pub fn swap_item_packages_with_options(
         if !target_path.exists() {
             return Err(format!("Target package not found: {}", target_path.display()));
         }
-        ensure_pristine_before_swap(&target_path)?;
         let bak = bak_path_for(&target_path);
         let pristine = if bak.exists() { bak } else { target_path.clone() };
         let (upk, orig_raw) = unpack_upk_from_disk(&pristine)?;
@@ -1054,7 +1053,7 @@ pub fn swap_item_packages_with_options(
             &upk.key,
         )?;
         verify_written_upk(&built, &target_path, Some(&target_item.asset_path))?;
-        fs::write(&target_path, &built).map_err(|e| e.to_string())?;
+        write_game_file(&target_path, &built)?;
         clear_rl_texture_cache();
         return Ok(format!(
             "Stripped owned paint on {} ({} settings patched)",
@@ -1075,7 +1074,6 @@ pub fn swap_item_packages_with_options(
     if !donor_raw_path.exists() {
         return Err(format!("Donor package not found: {}", donor_raw_path.display()));
     }
-    ensure_pristine_before_swap(&target_path)?;
     let target_pristine = {
         let b = bak_path_for(&target_path);
         if b.exists() { b } else { target_path.clone() }
@@ -1127,7 +1125,7 @@ pub fn swap_item_packages_with_options(
         target_guid,
     )?;
     verify_written_upk(&final_bytes, &target_path, Some(&target_item.asset_path))?;
-    fs::write(&target_path, &final_bytes).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, &final_bytes)?;
     clear_rl_texture_cache();
     Ok(format!(
         "Swapped {} [No Paint · {} stripped] -> {} ({})",
@@ -1157,7 +1155,6 @@ pub fn swap_item_packages_with_paint_options(
         return Err(format!("Donor package not found: {}", donor_raw_path.display()));
     }
 
-    ensure_pristine_before_swap(&target_path)?;
     let target_pristine = {
         let b = bak_path_for(&target_path);
         if b.exists() { b } else { target_path.clone() }
@@ -1264,7 +1261,7 @@ pub fn swap_item_packages_with_paint_options(
     )?;
 
     verify_written_upk(&final_bytes, &target_path, Some(&target_item.asset_path))?;
-    fs::write(&target_path, &final_bytes).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, &final_bytes)?;
     clear_rl_texture_cache();
 
     let color_note = paint_opts

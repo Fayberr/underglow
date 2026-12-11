@@ -595,8 +595,7 @@ pub fn inject_custom_pfp(
         rebuild_upk_selective_chunks_to_vec(&orig_raw, &unpacked, &mod_bytes, &unpacked.key)?
     };
     verify_written_upk(&built, &target_path, None)?;
-    ensure_pristine_before_swap(&target_path)?;
-    fs::write(&target_path, built).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, built)?;
     clear_rl_texture_cache();
     Ok(format!("Injected custom Profile Picture into {} ({} mips)", target_border_pkg, patched_count))
 }
@@ -724,8 +723,7 @@ pub fn inject_custom_banner(
         rebuild_upk_selective_chunks_to_vec(&orig_raw, &unpacked, &mod_bytes, &unpacked.key)?
     };
     verify_written_upk(&built, &target_path, None)?;
-    ensure_pristine_before_swap(&target_path)?;
-    fs::write(&target_path, built).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, built)?;
     clear_rl_texture_cache();
     Ok(format!("Injected custom 14:3 Player Banner into {} ({} mips)", target_banner_pkg, patched_count))
 }

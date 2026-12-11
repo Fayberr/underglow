@@ -6,7 +6,7 @@ use crate::icon_system::{
 };
 use crate::upk_engine::{
     bak_path_for, build_surgically_rewired_upk_with_guid, clear_rl_texture_cache,
-    decompress_chunk_payload, decrypt_upk_header, ensure_pristine_before_swap,
+    decompress_chunk_payload, decrypt_upk_header, write_game_file,
     ensure_rl_closed_for_write, extract_package_guid, extract_target_fnames_from_upk,
     find_export_properties, load_catalog_items, parse_property_stream, parse_upk_prefix,
     read_i32_le, read_i64_le, read_u32_le, rebuild_upk_selective_chunks_to_vec,

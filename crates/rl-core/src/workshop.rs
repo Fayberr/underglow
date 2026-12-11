@@ -3,7 +3,7 @@
 //! Community Workshop Catalog (`lethamyr.com` API).
 
 use crate::upk_engine::{
-    clear_rl_texture_cache, ensure_pristine_before_swap, get_appdata_dir, parse_upk_prefix,
+    clear_rl_texture_cache, get_appdata_dir, parse_upk_prefix, write_game_file,
     read_fstring_at, read_i32_le, read_u32_le, restore_single_package, unpack_upk_from_disk,
     PACKAGE_FILE_TAG,
 };
@@ -592,8 +592,7 @@ pub fn load_workshop_map_into_underpass(
 
     let missing_deps = scan_upk_external_dependencies(&src_map_path, cooked_dir);
 
-    ensure_pristine_before_swap(&target_path)?;
-    fs::copy(&src_map_path, &target_path).map_err(|e| e.to_string())?;
+    write_game_file(&target_path, fs::read(&src_map_path).map_err(|e| e.to_string())?)?;
     clear_rl_texture_cache();
 
     let extra_note = if copied_extras > 0 {

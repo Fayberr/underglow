@@ -4,9 +4,9 @@
 //! The engine keeps an untouched copy of each file it modifies next to it as `<file>.bak`.
 //! The journal adds what the engine does not know:
 //! - which game build the backup belongs to,
-//! - the hash of the file we wrote, so after a patch we can tell "still our mod" (safe to
-//!   restore the backup) from "replaced by the update" (the backup is stale and must not be
-//!   copied back, or it would downgrade the game file),
+//! - the size and time of the file we wrote, so after a patch we can tell "still our mod" (safe
+//!   to restore the backup) from "replaced by the update" (the backup is stale and must not be
+//!   put back, or it would downgrade the game file),
 //! - files we added that the game did not ship (Workshop texture packs), so they can be removed.
 
 use crate::game::Install;
@@ -20,8 +20,15 @@ use std::path::{Path, PathBuf};
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub path: PathBuf,
+    /// Hash of the original. Journals from before 0.2.20 have it; it is no longer worked out.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub original_sha: String,
+    /// Hash of the file we wrote. Journals from before 0.2.20; `written_sig` replaced it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub written_sha: Option<String>,
+    /// Size and modified time of the file we wrote. A game update that replaces the file changes them.
+    #[serde(default)]
+    pub written_sig: Option<(u64, u64)>,
     pub build: String,
     pub label: String,
     pub at: u64,
@@ -34,6 +41,9 @@ pub struct Journal {
     pub entries: BTreeMap<String, Entry>,
     /// Files we added to the game folder.
     pub added: BTreeMap<String, PathBuf>,
+    /// What the game folder holds right now, when it is exactly a whole setup Underglow put in (see `mark_applied`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -59,6 +69,10 @@ pub struct Snapshot {
 
 fn key(p: &Path) -> String {
     p.to_string_lossy().to_lowercase()
+}
+
+fn file_signature(p: &Path) -> Option<(u64, u64)> {
+    fs::metadata(p).ok().filter(|m| m.is_file()).map(|m| signature(&m))
 }
 
 fn signature(m: &fs::Metadata) -> (u64, u64) {
@@ -168,22 +182,15 @@ impl Journal {
                 let prev = before.stats.get(&p).copied();
                 if is_bak(&p) {
                     let target = target_of_bak(&p);
-                    let k = key(&target);
-                    if !self.entries.contains_key(&k) {
-                        if let Some(orig) = sha256_file(&p) {
-                            self.entries.insert(
-                                k,
-                                Entry {
-                                    path: target.clone(),
-                                    original_sha: orig,
-                                    written_sha: None,
-                                    build: build.clone(),
-                                    label: label.to_string(),
-                                    at: now_secs(),
-                                },
-                            );
-                        }
-                    }
+                    self.entries.entry(key(&target)).or_insert_with(|| Entry {
+                        path: target.clone(),
+                        original_sha: String::new(),
+                        written_sha: None,
+                        written_sig: None,
+                        build: build.clone(),
+                        label: label.to_string(),
+                        at: now_secs(),
+                    });
                     continue;
                 }
                 if prev.is_none() && !bak_of(&p).exists() {
@@ -194,7 +201,8 @@ impl Journal {
                 }
                 if prev != Some(now) {
                     if let Some(e) = self.entries.get_mut(&key(&p)) {
-                        e.written_sha = sha256_file(&p);
+                        e.written_sha = None;
+                        e.written_sig = Some(now);
                         e.label = label.to_string();
                         e.at = now_secs();
                         touched += 1;
@@ -204,10 +212,12 @@ impl Journal {
         }
         // Entries whose file was written without a prior stat change (new backup in this op).
         for e in self.entries.values_mut() {
-            if e.written_sha.is_none() && e.path.is_file() {
-                e.written_sha = sha256_file(&e.path);
+            if e.written_sig.is_none() && e.written_sha.is_none() {
+                e.written_sig = file_signature(&e.path);
             }
         }
+        // Something changed the game folder outside a whole setup, or a setup is being put in step by step.
+        self.applied = None;
         touched
     }
 
@@ -234,6 +244,7 @@ impl Journal {
     pub fn restore_all(&mut self, install: &Install) -> RestoreReport {
         let build = install.build_fingerprint();
         let mut rep = RestoreReport::default();
+        self.applied = None;
 
         let mut baks: Vec<PathBuf> = Vec::new();
         for d in watched_dirs(install) {
@@ -244,10 +255,13 @@ impl Journal {
             let name = target.file_name().unwrap_or_default().to_string_lossy().to_string();
             let entry = self.entries.get(&key(&target)).cloned();
             let stale = match &entry {
-                Some(e) if e.build != build => {
-                    let current = sha256_file(&target);
-                    current.is_some() && current != e.written_sha
-                }
+                Some(e) if e.build != build => match e.written_sig {
+                    Some(sig) => file_signature(&target).is_some_and(|now| now != sig),
+                    None => {
+                        let current = sha256_file(&target);
+                        current.is_some() && current != e.written_sha
+                    }
+                },
                 _ => false,
             };
             if stale {
@@ -287,35 +301,48 @@ impl Journal {
     }
 }
 
-/// Copies the backup over the game file, checks the copy, and only then deletes the backup.
+/// Puts the backup back in place of the game file. A move, so nothing is copied and nothing can be half written.
 fn restore_one(bak: &Path, target: &Path) -> Result<(), String> {
-    let want = sha256_file(bak).ok_or("backup unreadable")?;
-    if sha256_file(target).as_deref() == Some(want.as_str()) {
-        fs::remove_file(bak).map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-    let tmp = PathBuf::from(format!("{}.tmp-restore", target.to_string_lossy()));
-    fs::copy(bak, &tmp).map_err(|e| format!("copy failed: {e}"))?;
-    if sha256_file(&tmp).as_deref() != Some(want.as_str()) {
-        let _ = fs::remove_file(&tmp);
-        return Err("copy did not verify".into());
-    }
-    if target.exists() {
-        if let Ok(meta) = fs::metadata(target) {
+    for p in [bak, target] {
+        if let Ok(meta) = fs::metadata(p) {
             let mut perm = meta.permissions();
             if perm.readonly() {
                 #[allow(clippy::permissions_set_readonly_false)]
                 perm.set_readonly(false);
-                let _ = fs::set_permissions(target, perm);
+                let _ = fs::set_permissions(p, perm);
             }
         }
     }
-    fs::rename(&tmp, target).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("replace failed: {e}")
-    })?;
-    fs::remove_file(bak).map_err(|e| e.to_string())?;
-    Ok(())
+    fs::rename(bak, target).map_err(|e| format!("replace failed: {e}"))
+}
+
+impl Journal {
+    /// Notes that the game folder now holds exactly the setup with this fingerprint, written just now.
+    pub fn mark_applied(&mut self, fingerprint: String) {
+        self.applied = Some(fingerprint);
+    }
+
+    /// Whether the game folder still holds exactly the setup with this fingerprint: every changed file is as Underglow
+    /// wrote it, every original is still kept, and nothing else changed the folder since. Then putting the originals
+    /// back and writing the same setup again would end where it started.
+    pub fn still_applied(&self, install: &Install, fingerprint: &str) -> bool {
+        if self.applied.as_deref() != Some(fingerprint) {
+            return false;
+        }
+        let mut baks = HashSet::new();
+        for d in watched_dirs(install) {
+            for p in list_files(&d) {
+                if is_bak(&p) {
+                    baks.insert(key(&target_of_bak(&p)));
+                }
+            }
+        }
+        baks.len() == self.entries.len()
+            && self.entries.iter().all(|(k, e)| {
+                baks.contains(k) && e.written_sig.is_some() && file_signature(&e.path) == e.written_sig
+            })
+            && self.added.values().all(|p| p.is_file())
+    }
 }
 
 #[cfg(test)]
@@ -337,11 +364,11 @@ mod tests {
         }
     }
 
-    /// Mimics the engine: back up once, then write the modded file.
+    /// Mimics the engine: the original moves aside once, then the modded file takes its place.
     fn engine_write(target: &Path, data: &[u8]) {
         let bak = bak_of(target);
         if !bak.exists() {
-            fs::copy(target, &bak).unwrap();
+            fs::rename(target, &bak).unwrap();
         }
         fs::write(target, data).unwrap();
     }
@@ -461,6 +488,60 @@ mod tests {
         j.save_to(&jf).unwrap();
         let back = Journal::load_from(&jf);
         assert_eq!(back.entries.len(), 1);
-        assert!(back.entries.values().next().unwrap().written_sha.is_some());
+        assert!(back.entries.values().next().unwrap().written_sig.is_some());
+    }
+
+    #[test]
+    fn a_setup_counts_as_applied_until_anything_changes() {
+        let t = tempfile::tempdir().unwrap();
+        let inst = fake_install(t.path());
+        let pkg = inst.cooked.join("Body_Octane_SF.upk");
+        fs::write(&pkg, b"original").unwrap();
+        let mut j = Journal::default();
+        let snap = Journal::snapshot(&inst);
+        engine_write(&pkg, b"modded");
+        j.record(&inst, &snap, "swap");
+        assert!(!j.still_applied(&inst, "fp"), "nothing marked yet");
+        j.mark_applied("fp".into());
+        assert!(j.still_applied(&inst, "fp"));
+        assert!(!j.still_applied(&inst, "other setup"));
+
+        // The game (or anything else) rewrote the file.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&pkg, b"modded but different").unwrap();
+        assert!(!j.still_applied(&inst, "fp"));
+
+        // Another recorded change also ends it.
+        j.mark_applied("fp".into());
+        j.record(&inst, &Journal::snapshot(&inst), "other");
+        assert!(!j.still_applied(&inst, "fp"));
+
+        // A restore ends it too, and puts the original back by moving it.
+        j.mark_applied("fp".into());
+        assert!(j.restore_all(&inst).is_clean());
+        assert!(!j.still_applied(&inst, "fp"));
+        assert_eq!(fs::read(&pkg).unwrap(), b"original");
+    }
+
+    #[test]
+    fn old_journals_with_hashes_still_restore() {
+        let t = tempfile::tempdir().unwrap();
+        let inst = fake_install(t.path());
+        let pkg = inst.cooked.join("Old_SF.upk");
+        fs::write(&pkg, b"modded").unwrap();
+        fs::write(bak_of(&pkg), b"original").unwrap();
+        let json = format!(
+            r#"{{"entries":{{"{}":{{"path":{:?},"originalSha":"x","writtenSha":"{}","build":"old","label":"swap","at":1}}}},"added":{{}}}}"#,
+            key(&pkg).replace('\\', "\\\\"),
+            pkg,
+            sha256_file(&pkg).unwrap()
+        );
+        let jf = t.path().join("j.json");
+        fs::write(&jf, json).unwrap();
+        let mut j = Journal::load_from(&jf);
+        assert_eq!(j.entries.len(), 1);
+        // The build changed and the file is still ours by its hash: the original comes back.
+        assert_eq!(j.restore_all(&inst).restored.len(), 1);
+        assert_eq!(fs::read(&pkg).unwrap(), b"original");
     }
 }

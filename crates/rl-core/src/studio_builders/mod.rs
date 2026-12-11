@@ -13,7 +13,7 @@ use crate::mesh_3d::{
 use crate::templates::draw_text_5x7;
 use crate::upk_engine::{
     bak_path_for, build_surgically_rewired_upk_with_guid, clear_rl_texture_cache,
-    decrypt_upk_header, ensure_pristine_before_swap, ensure_rl_closed_for_write,
+    decrypt_upk_header, ensure_rl_closed_for_write, write_game_file,
     extract_package_guid, extract_target_fnames_from_upk, find_export_properties,
     parse_property_stream_with_extra, parse_upk_prefix, read_f32_le, read_i32_le,
     rebuild_upk_full_to_vec, rebuild_upk_selective_chunks_to_vec,

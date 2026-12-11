@@ -298,8 +298,7 @@ pub fn put_arena_into_maps(cooked_dir: &Path, source: &str, maps: &[String]) -> 
         if bak.is_file() { bak } else { path.to_path_buf() }
     };
     let write = |path: &Path, bytes: Vec<u8>| -> Result<(), String> {
-        ensure_pristine_before_swap(path)?;
-        fs::write(path, bytes).map_err(|e| e.to_string())
+        write_game_file(path, bytes)
     };
 
     let source_path = file(source.trim_end_matches(".upk")).ok_or_else(|| format!("{source} is not in your game folder"))?;

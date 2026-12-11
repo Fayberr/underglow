@@ -272,52 +272,81 @@ fn clear_readonly(path: &Path) {
     }
 }
 
-/// Ensures that a pristine backup exists in both `<pkg>.bak` and `%LOCALAPPDATA%\RLSwapper\pristine_backups\<pkg>`,
-/// and restores `<pkg>` to pristine before applying a new modification.
+/// Moves the untouched game file aside as `<pkg>.bak` the first time Underglow changes it, keeping a copy in the
+/// pristine vault too (once per file ever). Moving takes no time, where copying took most of a Play press.
+/// Afterwards the game file is missing until the caller puts the new one in place, so use `write_game_file`.
+fn move_original_aside(target_path: &Path) -> Result<PathBuf, String> {
+    let bak = bak_path_for(target_path);
+    if bak.exists() || !target_path.exists() {
+        return Ok(bak);
+    }
+    let vpath = vault_backup_path(target_path);
+    if is_avatar_border_modified(target_path) {
+        if vpath.exists() && !is_avatar_border_modified(&vpath) {
+            clear_readonly(target_path);
+            let _ = fs::copy(&vpath, target_path);
+        } else {
+            repair_avatar_border_upk(target_path);
+        }
+    }
+    clear_readonly(target_path);
+    fs::rename(target_path, &bak).map_err(|e| format!("Could not keep the original of {}: {e}", target_path.display()))?;
+    if !vpath.exists() {
+        clear_readonly(&vpath);
+        if fs::copy(&bak, &vpath).is_ok() {
+            clear_readonly(&vpath);
+        }
+    }
+    Ok(bak)
+}
+
+/// Writes a changed game file. The new contents go to a temporary file first; then the original moves aside as
+/// `<pkg>.bak` (the first time only) and the new file moves into its place. The game file is never half written, and
+/// nothing is copied.
+pub fn write_game_file(target_path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), String> {
+    let tmp = PathBuf::from(format!("{}.tmp-write", target_path.to_string_lossy()));
+    fs::write(&tmp, bytes).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Could not write {}: {e}", target_path.display())
+    })?;
+    let bak = bak_path_for(target_path);
+    let moved_now = !bak.exists() && target_path.exists();
+    if let Err(e) = move_original_aside(target_path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    clear_readonly(target_path);
+    fs::rename(&tmp, target_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        // Put the original back rather than leave the game without the file.
+        if moved_now && !target_path.exists() {
+            let _ = fs::rename(&bak, target_path);
+        }
+        format!("Could not replace {}: {e}", target_path.display())
+    })
+}
+
+/// Makes sure the untouched original is kept as `<pkg>.bak` (and in the pristine vault). The game file itself stays
+/// as it is. Prefer `write_game_file`, which keeps the original by moving it instead of copying.
 pub fn ensure_pristine_before_swap(target_path: &Path) -> Result<PathBuf, String> {
     let bak = bak_path_for(target_path);
+    if bak.exists() || !target_path.exists() {
+        return Ok(bak);
+    }
     let vpath = vault_backup_path(target_path);
-
-    if !vpath.exists() {
-        let src = if bak.exists() { &bak } else { target_path };
-        if src.exists() {
-            if !is_avatar_border_modified(src) {
-                clear_readonly(&vpath);
-                if fs::copy(src, &vpath).is_ok() {
-                    clear_readonly(&vpath);
-                }
-            }
-        }
-    }
-
-    if bak.exists() {
-        let restore_src = if is_avatar_border_modified(&bak) && vpath.exists() {
-            &vpath
+    if is_avatar_border_modified(target_path) {
+        if vpath.exists() && !is_avatar_border_modified(&vpath) {
+            clear_readonly(target_path);
+            let _ = fs::copy(&vpath, target_path);
         } else {
-            &bak
-        };
-        clear_readonly(target_path);
-        fs::copy(restore_src, target_path).map_err(|e| e.to_string())?;
-    } else if target_path.exists() {
-        if is_avatar_border_modified(target_path) {
-            if vpath.exists() && !is_avatar_border_modified(&vpath) {
-                clear_readonly(target_path);
-                let _ = fs::copy(&vpath, target_path);
-            } else {
-                repair_avatar_border_upk(target_path);
-            }
-        }
-        clear_readonly(&bak);
-        fs::copy(target_path, &bak).map_err(|e| e.to_string())?;
-        clear_readonly(&bak);
-        if !vpath.exists() {
-            clear_readonly(&vpath);
-            if fs::copy(target_path, &vpath).is_ok() {
-                clear_readonly(&vpath);
-            }
+            repair_avatar_border_upk(target_path);
         }
     }
-
+    fs::copy(target_path, &bak).map_err(|e| e.to_string())?;
+    clear_readonly(&bak);
+    if !vpath.exists() && fs::copy(&bak, &vpath).is_ok() {
+        clear_readonly(&vpath);
+    }
     Ok(bak)
 }
 
@@ -341,7 +370,11 @@ pub fn restore_single_package(upk_path: &Path) -> bool {
 
     if let Some(src) = use_src {
         clear_readonly(upk_path);
-        if fs::copy(src, upk_path).is_ok() {
+        if src == &bak {
+            // Moving the original back takes no time.
+            clear_readonly(&bak);
+            restored = fs::rename(&bak, upk_path).is_ok();
+        } else if fs::copy(src, upk_path).is_ok() {
             restored = true;
             if bak.exists() {
                 clear_readonly(&bak);

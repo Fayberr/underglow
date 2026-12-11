@@ -51,11 +51,8 @@ pub fn hide_demolition_effect(cooked_dir: &Path) -> Result<String, String> {
         }
         let built = rebuild_upk_selective_chunks_to_vec(&orig_raw, &upk, &mod_bytes, &upk.key)?;
         verify_written_upk(&built, &path, None)?;
-        // Keep the untouched original once; never restore it here, that would undo earlier changes to this file.
-        if !bak_path_for(&path).exists() {
-            ensure_pristine_before_swap(&path)?;
-        }
-        fs::write(&path, built).map_err(|e| e.to_string())?;
+        // Keeps the untouched original once; builds on the file as it is, so earlier changes to it stay.
+        write_game_file(&path, built)?;
         changed += hits;
         packages += 1;
     }
