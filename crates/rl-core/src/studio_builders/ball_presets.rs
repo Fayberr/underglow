@@ -224,6 +224,7 @@ pub(super) fn patch_single_ball_mode_pkg(
     pkg_path: &Path,
     pack: &AlphaConsoleBallPack,
     dim: u32,
+    see_through: bool,
 ) -> Result<bool, String> {
     if !pkg_path.is_file() {
         return Ok(false);
@@ -271,16 +272,24 @@ pub(super) fn patch_single_ball_mode_pkg(
         }
     }
 
+    let mut added_imports: Vec<AddedImportSpec> = Vec::new();
+    let mut added_exports: Vec<AddedExportSpec> = Vec::new();
+    if see_through {
+        // Same pass as the picture: a second rebuild would write the picture away again.
+        added_exports = see_through_in_package(&upk, &mut replacements, &mut added_names, &mut added_imports)?;
+    }
+
     if replacements.is_empty() {
         return Ok(false);
     }
 
-    let built = rebuild_upk_with_mod_resized_added_and_names_to_vec(
+    let built = rebuild_upk_full_to_vec(
         &orig_raw,
         &upk,
         &upk.file_bytes,
         &replacements,
-        &[],
+        &added_exports,
+        &added_imports,
         &added_names,
         &upk.key,
     )?;
@@ -296,9 +305,10 @@ pub fn inject_custom_ball_all_modes(
     cooked_dir: &Path,
     pack: &AlphaConsoleBallPack,
     include_mutator_balls: bool,
+    see_through: bool,
 ) -> Result<(String, Vec<String>), String> {
     ensure_rl_closed_for_write(cooked_dir)?;
-    let msg1 = inject_alphaconsole_ball(cooked_dir, pack)?;
+    let msg1 = inject_alphaconsole_ball_with(cooked_dir, pack, see_through)?;
     let mut modified = vec!["GameInfo_Soccar_SF.upk".to_string()];
 
     let dim = pack
@@ -340,7 +350,7 @@ pub fn inject_custom_ball_all_modes(
     let patched_extra: Vec<String> = extra_pkgs
         .par_iter()
         .filter_map(|nm| {
-            match patch_single_ball_mode_pkg(&cooked_dir.join(nm), pack, dim) {
+            match patch_single_ball_mode_pkg(&cooked_dir.join(nm), pack, dim, see_through) {
                 Ok(true) => Some(nm.clone()),
                 _ => None,
             }

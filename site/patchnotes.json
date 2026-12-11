@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.25",
+    "date": "2026-12-11",
+    "notes": "New on the Ball page: \"See through the ball\". The ball turns into a light shell, so a car behind it stays visible while dribbling or defending, and a picture of your own can sit on top of it.\n\nThe ball's own material is made translucent with a constant, low opacity, and both sides are drawn so the shell keeps its round look. Panels, seams and rotation stay readable, which a picture with holes could not do. The mesh, the collision and the ball's archetype are untouched, so bounces behave exactly as before. It is a normal toggle, works online like the other ball changes, and reaches Hoops, Snow Day and the other modes together with the \"Use in every mode\" setting."
+  },
+  {
     "version": "0.2.24",
     "date": "2026-12-11",
     "notes": "Fixed the version mismatch when joining a match with an arena or surroundings change, for example \"Package 'FF_Dusk_P' version mismatch\".\n\nThe arena look and the arena carrier copied the other map's package identity along with its files. The game checks that identity with the server when joining and refuses the match when it differs. Copies now keep the identity of the map they replace. Sky and demolition changes already kept it, which is why those worked online.\n\nNothing is turned off. Every feature still works online as before."

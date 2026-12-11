@@ -19,7 +19,7 @@ use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
     inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect, put_arena_into_maps,
-    HudStudioConfig, RL_FLAG_ASPECT,
+    set_ball_see_through, HudStudioConfig, RL_FLAG_ASPECT,
 };
 use rl_swapper::upk_engine::{
     inspect_item_color_profile_opt, official_paints, swap_item_packages_with_paint_options, CatalogItem,
@@ -104,6 +104,9 @@ pub struct BallOp {
     /// Panels, trim and lights, when the ball was made with the colour pickers (kept so they can be edited).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colors: Option<[[u8; 3]; 3]>,
+    /// See a car through the ball. Works without a picture of your own too.
+    #[serde(default)]
+    pub see_through: bool,
 }
 
 /// Your own picture on an item you own: a player banner, an avatar border or an antenna flag.
@@ -274,9 +277,9 @@ impl Setup {
             .chain(self.skies.iter_mut().map(|s| &mut s.image))
             .chain(self.loading.iter_mut().map(|l| &mut l.image))
     }
-    /// Every image this setup needs.
+    /// Every image this setup needs. A see-through ball without a picture of its own has no image at all.
     pub fn asset_ids(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.clone().images_mut().map(|s| s.clone()).collect();
+        let mut v: Vec<String> = self.clone().images_mut().filter(|s| !s.is_empty()).map(|s| s.clone()).collect();
         v.sort();
         v.dedup();
         v
@@ -386,17 +389,29 @@ pub fn apply_decal(install: &Install, journal: &mut Journal, catalog: &[CatalogI
 }
 
 pub fn apply_ball(install: &Install, journal: &mut Journal, op: &BallOp) -> OpResult {
-    run_op(install, journal, "Custom ball", || {
-        let img = assets::load(&op.image)?;
-        let pack = AlphaConsoleBallPack {
-            name: "Underglow ball".into(),
-            group: String::new(),
-            diffuse_img: img,
-            normal_img: None,
-            mask_img: None,
-            source_label: "Underglow".into(),
-        };
-        inject_custom_ball_all_modes(&install.cooked, &pack, op.all_modes).map(|(m, _)| m)
+    let label = match (op.see_through, op.image.is_empty()) {
+        (true, false) => "See-through ball",
+        (true, true) => "See-through shell",
+        _ => "Custom ball",
+    };
+    run_op(install, journal, label, || {
+        if !op.image.is_empty() {
+            let img = assets::load(&op.image)?;
+            let pack = AlphaConsoleBallPack {
+                name: "Underglow ball".into(),
+                group: String::new(),
+                diffuse_img: img,
+                normal_img: None,
+                mask_img: None,
+                source_label: "Underglow".into(),
+            };
+            // Picture and shell in one pass: the second rebuild would otherwise write the picture away again.
+            inject_custom_ball_all_modes(&install.cooked, &pack, op.all_modes, op.see_through)?;
+            return Ok(if op.see_through { "See-through ball with your picture" } else { "Custom ball with your picture" }.to_string());
+        }
+        // No picture: just the material, and nothing to combine with.
+        set_ball_see_through(&install.cooked, op.see_through, op.all_modes)?;
+        Ok(if op.see_through { "See-through shell on the standard ball" } else { "Standard ball" }.to_string())
     })
 }
 
@@ -812,7 +827,7 @@ mod tests {
         let mut s = Setup::default();
         s.put_decal(DecalOp { decal_id: 1, image: "a".into(), finish: None, cover_glass: false });
         s.put_decal(DecalOp { decal_id: 2, image: "a".into(), finish: None, cover_glass: false });
-        s.ball = Some(BallOp { image: "b".into(), all_modes: true, colors: None });
+        s.ball = Some(BallOp { image: "b".into(), all_modes: true, colors: None, see_through: false });
         assert_eq!(s.asset_ids(), vec!["a".to_string(), "b".to_string()]);
         assert_eq!(s.game_change_count(), 3);
     }

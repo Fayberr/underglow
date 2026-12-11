@@ -44,6 +44,8 @@ export type Rgb = [number, number, number];
 export interface BallOp {
   image: string;
   allModes: boolean;
+  /** See a car through the ball. Works without a picture of your own too. */
+  seeThrough?: boolean;
   /** Panels, trim and lights, when made with the colour pickers. */
   colors?: [Rgb, Rgb, Rgb];
 }
