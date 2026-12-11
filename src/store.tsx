@@ -121,6 +121,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t);
   }, [refresh, reloadCatalog, toast]);
 
+  // The game opening or closing is worth knowing within a second, so Play and the update prompt
+  // do not wait for the slower state read above. Only the process list is asked for.
+  useEffect(() => {
+    let inFlight = false;
+    const look = async () => {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const running = await api.gameRunning();
+        setSt((prev) => (prev && prev.gameRunning !== running ? { ...prev, gameRunning: running } : prev));
+      } catch {
+        // A failed look changes nothing; the next one tries again.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const t = setInterval(() => void look(), 1000);
+    // Coming back to the window: read right away instead of at the next tick.
+    const wake = () => {
+      if (document.hidden) return;
+      void look();
+      void refresh();
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", wake);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("focus", wake);
+    };
+  }, [refresh]);
+
   const checkForUpdate = useCallback(async () => {
     const found = await api.updateCheck();
     setUpdate(found);

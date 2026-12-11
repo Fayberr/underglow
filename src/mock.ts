@@ -95,6 +95,8 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
   switch (cmd) {
     case "get_state":
       return r(state());
+    case "game_running":
+      return r(false);
     case "update_check":
       return r(null);
     case "catalog":

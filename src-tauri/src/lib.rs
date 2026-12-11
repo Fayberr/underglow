@@ -247,6 +247,13 @@ async fn get_state(app: AppHandle) -> Result<StateDto, String> {
     .await
 }
 
+/// Only the process list, so the window can ask often without reading the journal or BakkesMod
+/// state. Used to notice the game starting and closing within a second.
+#[tauri::command]
+async fn game_running() -> bool {
+    game::process_running("RocketLeague.exe")
+}
+
 #[tauri::command]
 async fn find_installs(app: AppHandle) -> Result<Vec<Install>, String> {
     blocking(app, |_, _| Ok(game::discover())).await
@@ -708,10 +715,12 @@ async fn close_epic(app: AppHandle) -> Result<(), String> {
     logged("close_epic", blocking(app, |_, _| launch::close_epic()).await)
 }
 
-/// Waits for the game to close when asked to, then restores. Costs nothing while not waiting.
+/// Waits for the game to close when asked to, then restores. Looks once a second while waiting,
+/// so the originals are back within about a second of the game closing.
 fn watch_game(app: AppHandle) {
     loop {
-        std::thread::sleep(std::time::Duration::from_secs(5));
+        let armed = app.state::<AppState>().data.lock().ok().and_then(|d| d.after_game).is_some();
+        std::thread::sleep(std::time::Duration::from_millis(if armed { 1000 } else { 5000 }));
         let st = app.state::<AppState>();
         let Some(mut watch) = st.data.lock().ok().and_then(|d| d.after_game) else { continue };
         let Some(install) = st.install().filter(|_| st.settings().restore_after_game) else {
@@ -1058,6 +1067,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            game_running,
             find_installs,
             set_install,
             save_settings,
