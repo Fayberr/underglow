@@ -38,6 +38,7 @@ mod flags_loading;
 mod ball_presets;
 mod audio;
 mod effects;
+mod cage;
 
 pub use decal_project::*;
 pub use hud::*;
@@ -46,6 +47,7 @@ pub use flags_loading::*;
 pub use ball_presets::*;
 pub use audio::*;
 pub use effects::*;
+pub use cage::*;
 
 #[cfg(test)]
 mod splash_tests {

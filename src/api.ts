@@ -94,7 +94,7 @@ export interface MapOp {
   name: string;
 }
 
-/** One arena's look on every standard-size arena. */
+/** A map picked for its surroundings (arenaLook) or for the arena you play in (cage). */
 export interface ArenaLookOp {
   file: string;
   name: string;
@@ -132,6 +132,8 @@ export interface Setup {
   map: MapOp | null;
   /** Missing when unused. */
   arenaLook?: ArenaLookOp | null;
+  /** Missing when unused. */
+  cage?: ArenaLookOp | null;
   plugins: string[] | null;
   acPacks: string[] | null;
   /** Older setups do not have it. */
@@ -426,6 +428,7 @@ export const api = {
   decalTemplate: (car: string) => call<string>("decal_template", { car }),
   ballTemplate: () => call<string>("ball_template"),
   arenaLooks: () => call<Arena[]>("arena_looks"),
+  cages: () => call<Arena[]>("cage_list"),
   skyLookImage: (name: string) => call<string>("sky_look_image", { name }),
   borderPreview: (itemId: number, image: string) => call<ArrayBuffer>("border_preview", { itemId, image }),
   soundBanks: () => call<SoundBank[]>("sound_banks"),

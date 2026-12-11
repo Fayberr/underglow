@@ -13,11 +13,11 @@ use rl_swapper::custom_studio::{
     inject_alphaconsole_decal_with_options, inject_custom_banner, inject_custom_pfp, AlphaConsoleBallPack,
     AlphaConsoleDecalPack,
 };
-use rl_swapper::map_editor::apply_arena_look_everywhere;
+use rl_swapper::map_editor::{apply_arena_look_everywhere, list_arena_looks};
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
-    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect,
+    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect, put_cage_into_maps,
     HudStudioConfig, RL_FLAG_ASPECT,
 };
 use rl_swapper::upk_engine::{
@@ -153,7 +153,9 @@ pub struct MapOp {
     pub name: String,
 }
 
-/// One arena's look (field, stands, surroundings, and its sky if it has one) on every standard-size arena.
+/// A map picked on the Maps page. As `arena_look`: its surroundings (stadium and scenery, with its own arena unless
+/// `cage` says otherwise) on every standard-size map; `file` is its main file. As `cage`: the arena you play in (pitch,
+/// walls, goals); `file` is the cage's own file without `.upk`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArenaLookOp {
@@ -189,6 +191,8 @@ pub struct Setup {
     pub map: Option<MapOp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arena_look: Option<ArenaLookOp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cage: Option<ArenaLookOp>,
     /// BakkesMod plugins to keep enabled. `None` leaves plugins as they are.
     #[serde(default)]
     pub plugins: Option<Vec<String>>,
@@ -234,6 +238,7 @@ impl Setup {
             + usize::from(self.hud.is_some())
             + usize::from(self.map.is_some())
             + usize::from(self.arena_look.is_some())
+            + usize::from(self.cage.is_some())
             + self.pictures.len()
             + usize::from(self.sky().is_some())
             + usize::from(self.loading.is_some())
@@ -455,6 +460,30 @@ pub fn apply_arena_look(install: &Install, journal: &mut Journal, op: &ArenaLook
     })
 }
 
+/// Puts the chosen arena into the chosen surroundings, or into every standard-size map when none are chosen.
+pub fn apply_cage(install: &Install, journal: &mut Journal, op: &ArenaLookOp, surroundings: Option<&ArenaLookOp>) -> OpResult {
+    let label = format!("Arena from {}", op.name);
+    run_op(install, journal, &label, || {
+        // Only file names found in the game folder reach the engine, never other text from a preset.
+        let maps: Vec<String> = list_arena_looks(&install.cooked)
+            .into_iter()
+            .map(|(_, file)| file)
+            .filter(|file| surroundings.is_none_or(|s| s.file.eq_ignore_ascii_case(file)))
+            .collect();
+        if maps.is_empty() {
+            return Err("The chosen surroundings are not in your game folder".into());
+        }
+        let (done, failed) = put_cage_into_maps(&install.cooked, &op.file, &maps)?;
+        for f in &failed {
+            crate::paths::log(&format!("arena skipped: {f}"));
+        }
+        Ok(match failed.len() {
+            0 => format!("{} arena in {done} maps", op.name),
+            n => format!("{} arena in {done} maps, {n} files could not change", op.name),
+        })
+    })
+}
+
 pub fn apply_loading(install: &Install, journal: &mut Journal, op: &LoadingOp) -> OpResult {
     run_op(install, journal, "Loading screen", || {
         let img = assets::load(&op.image)?;
@@ -520,7 +549,12 @@ pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
         let r = apply_sky(install, journal, sky);
         step(r, &mut rep, &mut done);
     }
-    // After the sky: the chosen arena goes over the others as it is then, so the custom sky stays on all of them.
+    // After the sky: the chosen arena goes into the surroundings, and those then go over the other maps as they are, so
+    // sky and arena come along.
+    if let Some(c) = &setup.cage {
+        let r = apply_cage(install, journal, c, setup.arena_look.as_ref());
+        step(r, &mut rep, &mut done);
+    }
     if let Some(a) = &setup.arena_look {
         let r = apply_arena_look(install, journal, a);
         step(r, &mut rep, &mut done);
@@ -620,8 +654,10 @@ mod tests {
         assert_eq!(s.game_change_count(), 1);
         let back: Setup = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.arena_look, s.arena_look);
+        s.cage = Some(ArenaLookOp { file: "CS_Field".into(), name: "Champions Field".into() });
+        assert_eq!(s.game_change_count(), 2);
         let old: Setup = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
-        assert!(old.arena_look.is_none());
+        assert!(old.arena_look.is_none() && old.cage.is_none());
     }
 
     #[test]
