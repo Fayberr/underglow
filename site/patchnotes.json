@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.21",
+    "date": "2026-12-11",
+    "notes": "Play is much faster after you change your setup: only the parts you changed are written again. With a custom sky, surroundings and arena all on, a change now took 3 to 5 seconds in our test instead of about 30.\nThe sky is no longer written into maps the chosen surroundings replace anyway.\nFixed: choosing surroundings no longer adds a second arena to Drift Woods (Night) and Wasteland."
+  },
+  {
     "version": "0.2.20",
     "date": "2026-12-11",
     "notes": "Much faster Play and Restore originals. Originals are now moved aside instead of copied, and files are no longer read through again to check them.\nPressing Play with an unchanged setup now starts the game right away: nothing is rewritten when your setup is already in the game.\nRestore originals now takes about a second instead of half a minute."
