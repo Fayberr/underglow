@@ -317,6 +317,82 @@ pub fn settle_zenith(img: &mut RgbaImage) {
     }
 }
 
+/// `Proto_World01.SM.SkySphere01` in Startup.upk, the dome of most arenas (Mannfield, DFH Stadium, Urban Central, Utopia,
+/// Beckwith Park, Salty Shores, Neo Tokyo, Drift Woods, ...), measured 2026-12-11: 20 segments around, a ring every 18
+/// degrees, the picture once around (u) and from overhead (v = 0) down to the horizon (v = 1). The 20 triangles around
+/// the top each have their own top vertex, placed at the u of their left corner, so each reads a slanted strip of the
+/// top fifth of the picture and neighbours do not meet: whatever is drawn there splits into a pinwheel.
+const SPHERE01_SEGMENTS: f32 = 20.0;
+const SPHERE01_CAP_V: f32 = 0.2;
+
+fn sphere01_ring_point(u: f32) -> [f32; 3] {
+    let (s, c) = (SPHERE01_CAP_V * std::f32::consts::FRAC_PI_2).sin_cos();
+    let a = u * std::f32::consts::TAU;
+    [s * a.cos(), s * a.sin(), c]
+}
+
+/// Where `SkySphere01` puts picture point (u, v) when read through top triangle `seg`, as picture coordinates of an
+/// evenly wrapped dome (u around, v = angle from overhead / 90 degrees). Points outside the triangle continue its plane.
+fn sphere01_cap_lookup(u: f32, v: f32, seg: f32) -> (f32, f32) {
+    let (ua, ub) = (seg / SPHERE01_SEGMENTS, (seg + 1.0) / SPHERE01_SEGMENTS);
+    // Barycentric weights of the triangle (top: u = ua, v = 0), (ua, cap), (ub, cap).
+    let wb = (u - ua) * SPHERE01_SEGMENTS;
+    let wa = v / SPHERE01_CAP_V - wb;
+    let w0 = 1.0 - v / SPHERE01_CAP_V;
+    let (pa, pb) = (sphere01_ring_point(ua), sphere01_ring_point(ub));
+    let p = [0, 1, 2].map(|i| wa * pa[i] + wb * pb[i] + if i == 2 { w0 } else { 0.0 });
+    let su = (p[1].atan2(p[0]) / std::f32::consts::TAU).rem_euclid(1.0);
+    let sv = p[0].hypot(p[1]).atan2(p[2]) / std::f32::consts::FRAC_PI_2;
+    (su, sv)
+}
+
+fn sample_wrapped(img: &RgbaImage, u: f32, v: f32) -> [f32; 4] {
+    let (w, h) = img.dimensions();
+    let x = u * w as f32 - 0.5;
+    let y = (v * h as f32 - 0.5).clamp(0.0, (h - 1) as f32);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let xi = |dx: f32| ((x0 + dx) as i64).rem_euclid(i64::from(w)) as u32;
+    let yi = |dy: f32| ((y0 + dy) as u32).min(h - 1);
+    let mut out = [0.0f32; 4];
+    for (dx, dy, k) in [(0.0, 0.0, (1.0 - fx) * (1.0 - fy)), (1.0, 0.0, fx * (1.0 - fy)), (0.0, 1.0, (1.0 - fx) * fy), (1.0, 1.0, fx * fy)] {
+        for (o, c) in out.iter_mut().zip(img.get_pixel(xi(dx), yi(dy)).0) {
+            *o += f32::from(c) * k;
+        }
+    }
+    out
+}
+
+/// Redraws the top fifth of an evenly wrapped sky so `SkySphere01`'s top triangles show it whole: each picture point
+/// there takes the colour of the sky in the direction the dome puts it. Below that nothing changes.
+pub fn fit_cap_to_sky_sphere01(img: &mut RgbaImage) {
+    let (w, h) = img.dimensions();
+    if w < 2 || h < 2 {
+        return;
+    }
+    let src = img.clone();
+    let rows = ((SPHERE01_CAP_V * h as f32).ceil() as u32).min(h);
+    // Each strip of 1/20 is half used: below its slanted side lies the triangle. The game blends neighbouring pixels,
+    // so the unused half takes the colours of whichever triangle it borders, continued past that triangle's edge.
+    let strip_px = w as f32 / SPHERE01_SEGMENTS;
+    let cap_px = SPHERE01_CAP_V * h as f32;
+    let slant_len = strip_px.hypot(cap_px);
+    for y in 0..rows {
+        let v = (y as f32 + 0.5) / h as f32;
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / w as f32;
+            let seg = (u * SPHERE01_SEGMENTS).floor().clamp(0.0, SPHERE01_SEGMENTS - 1.0);
+            let (dx, dy) = ((u - seg / SPHERE01_SEGMENTS) * w as f32, v * h as f32);
+            let past_slant = (dx * cap_px - dy * strip_px) / slant_len;
+            let to_next = strip_px - dx;
+            let seg = if past_slant > 0.0 && to_next < past_slant { seg + 1.0 } else { seg };
+            let (su, sv) = sphere01_cap_lookup(u, v, seg);
+            let c = sample_wrapped(&src, su, sv);
+            img.put_pixel(x, y, Rgba(c.map(|c| c.round().clamp(0.0, 255.0) as u8)));
+        }
+    }
+}
+
 pub(super) fn is_sky_dome_mesh_name(mesh_name: &str) -> bool {
     let low = mesh_name.to_ascii_lowercase();
     matches!(
@@ -491,6 +567,7 @@ pub fn inject_custom_sky_into_arena(
     // 1. Locate real Sky Dome StaticMeshComponents (SkySphere01, SkyDome01, SM_SkySphere, CHN_SkySphere_SM, etc.)
     let mut sky_smcs: Vec<(usize, Vec<i32>)> = Vec::new();
     let mut fog_dome_smcs: Vec<usize> = Vec::new();
+    let mut sphere01 = false;
     for (idx, exp) in upk.exports.iter().enumerate() {
         if upk.export_class_name(exp) != "StaticMeshComponent" {
             continue;
@@ -536,9 +613,13 @@ pub fn inject_custom_sky_into_arena(
             if is_fog {
                 fog_dome_smcs.push(idx);
             } else {
+                sphere01 |= sm_name.eq_ignore_ascii_case("SkySphere01");
                 sky_smcs.push((idx, mat_refs));
             }
         }
+    }
+    if sphere01 {
+        fit_cap_to_sky_sphere01(&mut bright_sky);
     }
 
     // 2. Path A: Check whether any Sky Dome SMC already points to a MIC with an inline sky Texture2D
@@ -906,5 +987,50 @@ mod zenith_tests {
         // Odd and tiny sizes do not panic.
         settle_zenith(&mut RgbaImage::new(1, 1));
         settle_zenith(&mut RgbaImage::new(3, 5));
+    }
+
+    /// Colour where SkySphere01 shows the shared side of two top triangles, seen from each of them.
+    fn both_sides(img: &RgbaImage, seg: u32, t: f32) -> ([f32; 4], [f32; 4]) {
+        let n = SPHERE01_SEGMENTS;
+        let edge_u = seg as f32 / n;
+        let left_u = ((seg as f32 + n - 1.0) % n) / n;
+        let v = SPHERE01_CAP_V * t;
+        // Triangle `seg` runs down this side at its own u; the triangle before it slants towards it.
+        let right = sample_wrapped(img, edge_u + 0.5 / img.width() as f32, v);
+        let left = sample_wrapped(img, left_u + t / n - 0.5 / img.width() as f32, v);
+        (left, right)
+    }
+
+    #[test]
+    fn top_triangles_of_sky_sphere01_meet_without_seams() {
+        // Colour changing all the way round, like a nebula drawn per direction: the worst case for the old pinwheel.
+        let (w, h) = (2048u32, 1024u32);
+        let src = RgbaImage::from_fn(w, h, |x, y| {
+            let a = (x as f32 + 0.5) / w as f32 * std::f32::consts::TAU;
+            let r = (y as f32 + 0.5) / h as f32;
+            let c = |k: f32| (128.0 + 110.0 * (a * 3.0 + k).sin() * (r * 9.0).min(1.0)) as u8;
+            Rgba([c(0.0), c(2.0), c(4.0), 255])
+        });
+        let worst = |img: &RgbaImage| {
+            let mut m = 0.0f32;
+            for seg in 0..20 {
+                for i in 1..10 {
+                    let (l, r) = both_sides(img, seg, i as f32 / 10.0);
+                    m = m.max((0..3).map(|c| (l[c] - r[c]).abs()).fold(0.0, f32::max));
+                }
+            }
+            m
+        };
+        assert!(worst(&src) > 40.0, "the plain picture does split");
+        let mut fitted = src.clone();
+        fit_cap_to_sky_sphere01(&mut fitted);
+        assert!(worst(&fitted) < 4.0, "fitted picture meets: {}", worst(&fitted));
+        let cap_rows = (SPHERE01_CAP_V * h as f32).ceil() as u32;
+        assert!((cap_rows..h).all(|y| (0..w).all(|x| fitted.get_pixel(x, y) == src.get_pixel(x, y))), "rest of the sky kept");
+        // Straight overhead every triangle shows the same colour.
+        let top = (0..20).map(|s| sample_wrapped(&fitted, s as f32 / 20.0 + 0.001, 0.0005)).collect::<Vec<_>>();
+        assert!(top.iter().all(|c| (0..3).all(|i| (c[i] - top[0][i]).abs() < 4.0)));
+        fit_cap_to_sky_sphere01(&mut RgbaImage::new(1, 1));
+        fit_cap_to_sky_sphere01(&mut RgbaImage::new(3, 5));
     }
 }
