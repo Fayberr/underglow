@@ -47,7 +47,8 @@ use underglow_core::{assets, util};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// Keep every file change (not only item swaps) in place for Play Online. Off by default: not checked against EAC.
+    /// Keep every file change (not only item swaps) in place for Play Online. On by default (Fabian, 2026-12-11); saved
+    /// settings always carry the field, so installs from before keep what they had.
     pub keep_swaps_online: bool,
     pub start_bakkes_offline: bool,
     pub bakkes_exe: Option<PathBuf>,
@@ -78,7 +79,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            keep_swaps_online: false,
+            keep_swaps_online: true,
             start_bakkes_offline: true,
             bakkes_exe: None,
             online_icons: true,

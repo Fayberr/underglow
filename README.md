@@ -22,11 +22,11 @@ This is an early version. Most features have not been tested in game yet.
 ## Play online, play offline, restore
 
 - **Play offline** puts the original files back, applies your whole setup, starts BakkesMod if you want it, and starts Rocket League without Easy Anti-Cheat (`-noeac`). On Epic the launch option is set in the Epic Games Launcher settings, which needs the launcher closed for a moment.
-- **Play online** puts every original file back, removes `-noeac` again and starts Rocket League normally with anti-cheat. If you switch on "Keep my changes when playing online" in Settings (off by default), Play online puts your swaps, decals, ball, boost meter and map into the game before starting it.
+- **Play online** removes `-noeac` again and starts Rocket League normally with anti-cheat. With "Keep my changes when playing online" (Settings, on by default) it puts your swaps, decals, ball, boost meter and map into the game first; switch that off and Play online puts every original file back instead.
 - **Restore originals** puts every changed game file back without starting anything.
 - **Restore after the game** (Settings) puts the originals back by itself once Rocket League closes.
 
-Underglow keeps a journal of every file it touches, so restoring works even after a crash. Using changed game files in online matches may break Psyonix's rules and put your account at risk. Whether it works or is safe with anti-cheat on has not been tested, so leave that setting off unless you accept the risk.
+Underglow keeps a journal of every file it touches, so restoring works even after a crash. Using changed game files in online matches may break Psyonix's rules and put your account at risk. The game starts fine with anti-cheat on and changed files, but whether that is safe for your account is not known, so switch that setting off if you do not accept the risk.
 
 ## Building
 

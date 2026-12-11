@@ -134,7 +134,7 @@ export function SettingsPage() {
               />
               {s.keepSwapsOnline && (
                 <Notice>
-                  Changed game files online are against Psyonix's rules and can get an account banned. Leave this off unless you accept that risk.
+                  Changed game files online are against Psyonix's rules and can get an account banned. Switch this off if you do not want that risk.
                 </Notice>
               )}
               <Toggle

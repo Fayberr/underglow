@@ -18,7 +18,7 @@ const $ = <T extends Element>(q: string) => document.querySelector<T>(q);
 const DOCK: Record<string, { title: string; sub: string; warn: boolean; on: boolean }> = {
   offline: { title: "Starting without anti-cheat", sub: "Your setup and plugins are on", warn: true, on: true },
   restore: { title: "Everything is original", sub: "No game files changed", warn: false, on: false },
-  online: { title: "Starting with anti-cheat", sub: "Original files, ready for online", warn: false, on: false },
+  online: { title: "Starting with anti-cheat", sub: "Your setup is on, plugins are off", warn: false, on: true },
 };
 
 export async function startShow() {

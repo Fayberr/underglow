@@ -77,7 +77,7 @@ const state = (): AppStateDto => ({
     exe: "",
   },
   setup,
-  settings: { keepSwapsOnline: false, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, checkUpdates: true, restoreAfterGame: false, matchStats: true, overlay: true, inputOverlay: true, discordStatus: false, discordAppId: "", overlayCorner: "top-right", padLayout: "auto", cueSounds: { myGoal: "a1" } },
+  settings: { keepSwapsOnline: true, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, checkUpdates: true, restoreAfterGame: false, matchStats: true, overlay: true, inputOverlay: true, discordStatus: false, discordAppId: "", overlayCorner: "top-right", padLayout: "auto", cueSounds: { myGoal: "a1" } },
   activePreset: null,
   gameRunning: false,
   epicRunning: false,

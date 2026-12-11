@@ -236,7 +236,7 @@ export function Dock() {
         className={`btn primary ${working === "online" ? "working" : ""}`}
         disabled={disabled}
         onClick={() => void run("online")}
-        title="Starts the game with anti-cheat on, ready for online matches"
+        title={st?.settings.keepSwapsOnline ? "Applies your setup and starts the game with anti-cheat on" : "Starts the game with anti-cheat on and the original files"}
       >
         {working === "online" && <LoaderCircle size={15} className="spin" />}
         {working === "online" ? "Preparing" : "Play online"}
