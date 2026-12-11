@@ -313,3 +313,83 @@ pub fn reset_all_standard_maps(cooked_dir: &Path) -> usize {
     clear_rl_texture_cache();
     count
 }
+
+// ── Underglow: one arena's look on every default-size arena ─────────────────
+
+/// Default-size arenas a look can go onto: same field and walls, so nothing about play changes. Labs 4v4 fields are
+/// bigger than the rest even though the table counts them as default size, so they stay as they are.
+fn takes_arena_look(spec: &StandardMapSpec) -> bool {
+    spec.is_default_size && !spec.upk_name.to_ascii_lowercase().starts_with("labs_")
+}
+
+/// Real file names in the cooked folder by lower-case name (the table's spelling differs from the files'; Windows does
+/// not care, other systems do).
+fn cooked_files_by_lower_name(cooked_dir: &Path) -> std::collections::HashMap<String, String> {
+    fs::read_dir(cooked_dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.to_ascii_lowercase().ends_with(".upk"))
+                .map(|n| (n.to_ascii_lowercase(), n))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Arenas in this game folder whose look can go onto every other one, as (display name, file name).
+pub fn list_arena_looks(cooked_dir: &Path) -> Vec<(String, String)> {
+    let files = cooked_files_by_lower_name(cooked_dir);
+    let mut v: Vec<(String, String)> = STANDARD_SOCCAR_MAPS
+        .iter()
+        .filter(|m| takes_arena_look(m))
+        .filter_map(|m| files.get(&m.upk_name.to_ascii_lowercase()).map(|f| (m.display_name.to_string(), f.clone())))
+        .collect();
+    v.sort();
+    v
+}
+
+/// Copies `donor` over every other default-size arena in the folder, each re-keyed to the file it replaces. The donor
+/// is read as it is now, so a sky already put into it comes along; everything else starts from its pristine backup.
+/// Returns how many arenas changed and what went wrong with the others.
+pub fn apply_arena_look_everywhere(cooked_dir: &Path, donor: &str) -> Result<(usize, Vec<String>), String> {
+    crate::upk_engine::ensure_rl_closed_for_write(cooked_dir)?;
+    let files = cooked_files_by_lower_name(cooked_dir);
+    let donor_low = donor.to_ascii_lowercase();
+    if !STANDARD_SOCCAR_MAPS.iter().any(|m| takes_arena_look(m) && m.upk_name.eq_ignore_ascii_case(donor)) {
+        return Err(format!("{donor} is not a standard-size arena"));
+    }
+    let donor_file = files.get(&donor_low).ok_or_else(|| format!("{donor} is not in your game folder"))?;
+    let donor_path = cooked_dir.join(donor_file);
+    let donor_raw = fs::read(&donor_path).map_err(|e| e.to_string())?;
+    let donor_pfx = parse_upk_prefix(&donor_raw)?;
+    let (_, donor_key, _) = decrypt_upk_header(&donor_path, &donor_raw, &donor_pfx)?;
+
+    let targets: Vec<&String> = STANDARD_SOCCAR_MAPS
+        .iter()
+        .filter(|m| takes_arena_look(m))
+        .map(|m| m.upk_name.to_ascii_lowercase())
+        .filter(|low| *low != donor_low)
+        .filter_map(|low| files.get(&low))
+        .collect();
+    let results: Vec<Result<(), String>> = targets
+        .par_iter()
+        .map(|t_name| {
+            let t_path = cooked_dir.join(t_name);
+            ensure_pristine_before_swap(&t_path)?;
+            let t_bak = bak_path_for(&t_path);
+            let key_src = if t_bak.is_file() { t_bak } else { t_path.clone() };
+            let t_raw = fs::read(&key_src).map_err(|e| format!("{t_name}: {e}"))?;
+            let t_pfx = parse_upk_prefix(&t_raw).map_err(|e| format!("{t_name}: {e}"))?;
+            let (_, t_key, _) = decrypt_upk_header(&key_src, &t_raw, &t_pfx).map_err(|e| format!("{t_name}: {e}"))?;
+            let out = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key).map_err(|e| format!("{t_name}: {e}"))?;
+            fs::write(&t_path, out).map_err(|e| format!("{t_name}: {e}"))
+        })
+        .collect();
+    clear_rl_texture_cache();
+    let done = results.iter().filter(|r| r.is_ok()).count();
+    let failed: Vec<String> = results.into_iter().filter_map(Result::err).collect();
+    if done == 0 {
+        return Err(failed.into_iter().next().unwrap_or_else(|| "No other standard-size arena found in your game folder".into()));
+    }
+    Ok((done, failed))
+}

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Download, ExternalLink, FileUp, Heart, Map as MapIcon, RefreshCw, Trash2 } from "lucide-react";
-import { api, inTauri, listen, ug, type LibraryMap, type OnlineMap } from "../api";
+import { api, inTauri, listen, ug, type Arena, type LibraryMap, type OnlineMap } from "../api";
 import { Notice, SearchBox } from "../components/ui";
 import { openLink, pickFile } from "../files";
 import { useApp } from "../store";
 
 export function MapsPage() {
   const { setup, updateSetup, toast, confirm } = useApp();
-  const [tab, setTab] = useState<"library" | "browse">("library");
+  const [tab, setTab] = useState<"library" | "browse" | "look">("library");
+  const [arenas, setArenas] = useState<Arena[] | null>(null);
   const [library, setLibrary] = useState<LibraryMap[] | null>(null);
   const [online, setOnline] = useState<OnlineMap[] | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
@@ -40,6 +41,16 @@ export function MapsPage() {
     if (tab === "browse" && online == null) void loadOnline(false);
   }, [tab, online, loadOnline]);
   useEffect(() => {
+    if (tab !== "look" || arenas != null) return;
+    api
+      .arenaLooks()
+      .then(setArenas)
+      .catch((e) => {
+        setArenas([]);
+        toast("bad", "Could not list your arenas", (e as Error).message);
+      });
+  }, [tab, arenas, toast]);
+  useEffect(() => {
     let off: (() => void) | undefined;
     void listen<{ name: string; done: number; total: number; message: string }>("workshop-progress", setDl).then((f) => (off = f));
     return () => off?.();
@@ -49,6 +60,8 @@ export function MapsPage() {
   const t = q.toLowerCase();
   const libList = (library ?? []).filter((m) => !t || m.name.toLowerCase().includes(t));
   const onList = (online ?? []).filter((m) => !t || m.name.toLowerCase().includes(t) || m.source.toLowerCase().includes(t));
+  const lookList = (arenas ?? []).filter((a) => !t || a.name.toLowerCase().includes(t));
+  const look = setup.arenaLook ?? null;
 
   async function download(m: OnlineMap) {
     if (!m.direct_download) {
@@ -100,9 +113,9 @@ export function MapsPage() {
         <div className="page-head">
           <div className="grow">
             <h1 className="display">Maps</h1>
-            <p className="lede">Workshop maps load in place of Underpass in free play. Pick one for your setup, then open Underpass offline.</p>
+            <p className="lede">Workshop maps load in place of Underpass in free play: pick one, then open Underpass offline. Arena look puts one arena on all the others.</p>
           </div>
-          <SearchBox value={q} onChange={setQ} placeholder={tab === "library" ? "Search your maps" : "Search the workshop"} />
+          <SearchBox value={q} onChange={setQ} placeholder={tab === "library" ? "Search your maps" : tab === "browse" ? "Search the workshop" : "Search arenas"} />
         </div>
         <div className="row" style={{ marginBottom: 14 }}>
           <div className="tabs grow" role="tablist">
@@ -113,8 +126,12 @@ export function MapsPage() {
             <button role="tab" className="tab" aria-selected={tab === "browse"} onClick={() => setTab("browse")}>
               Browse workshop
             </button>
+            <button role="tab" className="tab" aria-selected={tab === "look"} onClick={() => setTab("look")}>
+              Arena look
+              {look && <span className="count">{look.name}</span>}
+            </button>
           </div>
-          {tab === "library" ? (
+          {tab === "look" ? null : tab === "library" ? (
             <button className="btn sm" onClick={() => void importFile()}>
               <FileUp size={14} />
               Add from file
@@ -138,7 +155,31 @@ export function MapsPage() {
           </div>
         )}
         <div className="scroll">
-          {tab === "library" ? (
+          {tab === "look" ? (
+            <div className="section">
+              <h2 className="section-title">Every arena looks like</h2>
+              <p className="small" style={{ marginTop: 0, maxWidth: 640 }}>
+                Pick an arena and every standard-size arena turns into it: field, stands and surroundings. The field keeps its size, so play does not change. A sky you set for this arena or for every arena comes along; skies for single other arenas give way to it. Hoops, Dropshot, Labs and other odd-shaped maps stay as they are.
+              </p>
+              <div className="chips">
+                <button className="chip text" aria-pressed={!look} onClick={() => updateSetup((s) => ({ ...s, arenaLook: null }))}>
+                  Each arena its own
+                </button>
+                {lookList.map((a) => (
+                  <button
+                    key={a.file}
+                    className="chip text"
+                    aria-pressed={look?.file === a.file}
+                    onClick={() => updateSetup((s) => ({ ...s, arenaLook: { file: a.file, name: a.name } }))}
+                  >
+                    {a.name}
+                  </button>
+                ))}
+              </div>
+              {arenas == null && <p className="small">Reading your arenas</p>}
+              {arenas && !arenas.length && <p className="small">No standard-size arenas found in your game folder.</p>}
+            </div>
+          ) : tab === "library" ? (
             library == null ? (
               <p className="small">Reading your library</p>
             ) : libList.length ? (

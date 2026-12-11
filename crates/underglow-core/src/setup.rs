@@ -13,6 +13,7 @@ use rl_swapper::custom_studio::{
     inject_alphaconsole_decal_with_options, inject_custom_banner, inject_custom_pfp, AlphaConsoleBallPack,
     AlphaConsoleDecalPack,
 };
+use rl_swapper::map_editor::apply_arena_look_everywhere;
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
@@ -152,6 +153,15 @@ pub struct MapOp {
     pub name: String,
 }
 
+/// One arena's look (field, stands, surroundings, and its sky if it has one) on every standard-size arena.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArenaLookOp {
+    /// Arena file name, e.g. `CS_P.upk`.
+    pub file: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Setup {
@@ -177,6 +187,8 @@ pub struct Setup {
     pub sounds: Vec<SoundOp>,
     #[serde(default)]
     pub map: Option<MapOp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arena_look: Option<ArenaLookOp>,
     /// BakkesMod plugins to keep enabled. `None` leaves plugins as they are.
     #[serde(default)]
     pub plugins: Option<Vec<String>>,
@@ -221,6 +233,7 @@ impl Setup {
             + usize::from(self.ball.is_some())
             + usize::from(self.hud.is_some())
             + usize::from(self.map.is_some())
+            + usize::from(self.arena_look.is_some())
             + self.pictures.len()
             + self.skies.len()
             + usize::from(self.loading.is_some())
@@ -441,6 +454,21 @@ pub fn apply_sky(install: &Install, journal: &mut Journal, op: &SkyOp) -> OpResu
     })
 }
 
+pub fn apply_arena_look(install: &Install, journal: &mut Journal, op: &ArenaLookOp) -> OpResult {
+    let label = format!("Every arena looks like {}", op.name);
+    run_op(install, journal, &label, || {
+        // The engine only takes names from its own table of arenas, never other text from a preset.
+        let (done, failed) = apply_arena_look_everywhere(&install.cooked, &op.file)?;
+        for f in &failed {
+            crate::paths::log(&format!("arena look skipped: {f}"));
+        }
+        Ok(match failed.len() {
+            0 => format!("{} on {done} arenas", op.name),
+            n => format!("{} on {done} arenas, {n} could not change", op.name),
+        })
+    })
+}
+
 pub fn apply_loading(install: &Install, journal: &mut Journal, op: &LoadingOp) -> OpResult {
     run_op(install, journal, "Loading screen", || {
         let img = assets::load(&op.image)?;
@@ -506,6 +534,12 @@ pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
     let (everywhere, single): (Vec<&SkyOp>, Vec<&SkyOp>) = setup.skies.iter().partition(|s| s.arena == ALL_ARENAS);
     for sky in everywhere.into_iter().chain(single) {
         let r = apply_sky(install, journal, sky);
+        step(r, &mut rep, &mut done);
+    }
+    // After the skies: the chosen arena goes over the others as it is then, sky included. A sky for another single
+    // arena is replaced by it.
+    if let Some(a) = &setup.arena_look {
+        let r = apply_arena_look(install, journal, a);
         step(r, &mut rep, &mut done);
     }
     if let Some(l) = &setup.loading {
@@ -587,6 +621,18 @@ mod tests {
         assert_eq!(s.asset_ids(), vec!["x".to_string()]);
         let old: Setup = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
         assert!(old.pictures.is_empty() && old.skies.is_empty() && old.loading.is_none());
+    }
+
+    #[test]
+    fn arena_look_counts_and_round_trips() {
+        let mut s = Setup::default();
+        assert!(!serde_json::to_string(&s).unwrap().contains("arenaLook"), "old versions never see the field when unused");
+        s.arena_look = Some(ArenaLookOp { file: "CS_P.upk".into(), name: "Champions Field".into() });
+        assert_eq!(s.game_change_count(), 1);
+        let back: Setup = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.arena_look, s.arena_look);
+        let old: Setup = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
+        assert!(old.arena_look.is_none());
     }
 
     #[test]

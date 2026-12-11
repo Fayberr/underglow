@@ -150,6 +150,8 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
       ]);
     case "sky_arenas":
       return r(["Beckwith Park", "Champions Field", "DFH Stadium", "Mannfield", "Neo Tokyo", "Urban Central"].map((name) => ({ file: `${name}.upk`, name })));
+    case "arena_looks":
+      return r(["Beckwith Park", "Champions Field", "DFH Stadium", "Mannfield", "Neo Tokyo", "Urban Central", "Utopia Coliseum"].map((name) => ({ file: `${name}.upk`, name })));
     case "sky_look_image":
     case "import_image":
       return r("preview-image");
