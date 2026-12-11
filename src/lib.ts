@@ -83,7 +83,7 @@ export function setupSummary(s: Setup): string {
   const parts: string[] = [];
   if (s.swaps.length) parts.push(plural(s.swaps.length, "swap"));
   if (s.decals.length) parts.push(plural(s.decals.length, "decal"));
-  if (s.ball) parts.push(s.ball.seeThrough ? "see-through ball" : "ball");
+  if (s.ball) parts.push("ball");
   if (s.hud) parts.push("boost meter");
   if (s.pictures.length) parts.push(plural(s.pictures.length, "picture"));
   if (s.skies.length) parts.push("sky");

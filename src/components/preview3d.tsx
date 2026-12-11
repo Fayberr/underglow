@@ -275,7 +275,7 @@ export function CarPreview({ car, image, finish, glow }: { car: string; image: s
 }
 
 /** A ball with the chosen texture. */
-export function BallPreview({ image, glow, seeThrough }: { image: string | null; glow: string; seeThrough?: boolean }) {
+export function BallPreview({ image, glow }: { image: string | null; glow: string }) {
   const host = useRef<HTMLDivElement>(null);
   const sc = useScene(host, glow);
   const matRef = useRef<THREE.MeshPhysicalMaterial | null>(null);
@@ -320,17 +320,6 @@ export function BallPreview({ image, glow, seeThrough }: { image: string | null;
       cancelled = true;
     };
   }, [image]);
-
-  // Same constant shell strength the game gets, so the preview matches what it will look like.
-  useEffect(() => {
-    const m = matRef.current;
-    if (!m) return;
-    m.transparent = !!seeThrough;
-    m.opacity = seeThrough ? 0.4 : 1;
-    m.side = seeThrough ? THREE.DoubleSide : THREE.FrontSide;
-    m.depthWrite = !seeThrough;
-    m.needsUpdate = true;
-  }, [seeThrough, image]);
 
   return (
     <div className="stage stage-3d" ref={host} style={{ ["--rc" as string]: glow }}>

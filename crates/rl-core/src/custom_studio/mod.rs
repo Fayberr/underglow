@@ -9,11 +9,10 @@ use crate::upk_engine::{
     decompress_chunk_payload, decrypt_upk_header, write_game_file,
     ensure_rl_closed_for_write, extract_package_guid, extract_target_fnames_from_upk,
     find_export_properties, load_catalog_items, parse_property_stream, parse_upk_prefix,
-    read_i32_le, read_i64_le, read_u32_le, rebuild_upk_full_to_vec,
-    rebuild_upk_selective_chunks_to_vec,
+    read_i32_le, read_i64_le, read_u32_le, rebuild_upk_selective_chunks_to_vec,
     rebuild_upk_with_mod_resized_added_and_names_to_vec, unpack_upk_from_disk, unpack_upk_from_raw,
-    vault_backup_path, verify_written_upk, write_i32_le, AddedExportSpec, AddedImportSpec, CatalogItem,
-    PaintColorSpec, UnpackedUpk, PACKAGE_FILE_TAG,
+    vault_backup_path, verify_written_upk, write_i32_le, CatalogItem, PaintColorSpec, UnpackedUpk,
+    PACKAGE_FILE_TAG,
 };
 use image::{imageops, imageops::FilterType, Rgba, RgbaImage};
 use std::collections::{HashMap, HashSet};
