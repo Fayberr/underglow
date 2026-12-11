@@ -4,8 +4,8 @@
 use crate::icon_system::extract_texture_from_upk;
 use crate::upk_engine::{
     aes_ctr_crypt, aes_ecb_decrypt, aes_ecb_encrypt, bak_path_for, clear_rl_texture_cache,
-    decrypt_upk_header, get_appdata_dir, parse_chunk_table, write_game_file,
-    parse_upk_prefix, restore_single_package,
+    decrypt_upk_header, extract_package_guid, get_appdata_dir, parse_chunk_table, write_game_file,
+    parse_upk_prefix, restore_single_package, set_package_guid,
 };
 use image::{imageops::FilterType, DynamicImage, Rgba, RgbaImage};
 use rayon::prelude::*;
@@ -281,7 +281,13 @@ pub fn swap_standard_map(
             let Ok((_, t_key, _)) = decrypt_upk_header(key_src, &t_raw, &t_pfx) else {
                 return 0;
             };
-            if let Ok(rekeyed) = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key) {
+            if let Ok(mut rekeyed) = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key) {
+                // The copy must answer to the target's package identity, or online play refuses the map.
+                if let Some(g) = extract_package_guid(&t_raw) {
+                    if set_package_guid(&mut rekeyed, g).is_err() {
+                        return 0;
+                    }
+                }
                 if write_game_file(&t_path, &rekeyed).is_ok() {
                     return 1;
                 }
@@ -407,7 +413,12 @@ pub fn apply_arena_look_everywhere(cooked_dir: &Path, donor: &str) -> Result<(us
             let t_raw = read_upk_head(&key_src).map_err(|e| format!("{t_name}: {e}"))?;
             let t_pfx = parse_upk_prefix(&t_raw).map_err(|e| format!("{t_name}: {e}"))?;
             let (_, t_key, _) = decrypt_upk_header(&key_src, &t_raw, &t_pfx).map_err(|e| format!("{t_name}: {e}"))?;
-            let out = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key).map_err(|e| format!("{t_name}: {e}"))?;
+            let t_guid = extract_package_guid(&t_raw);
+            let mut out = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key).map_err(|e| format!("{t_name}: {e}"))?;
+            // The copy must answer to the target's package identity, or online play refuses the map.
+            if let Some(g) = t_guid {
+                set_package_guid(&mut out, g).map_err(|e| format!("{t_name}: {e}"))?;
+            }
             write_game_file(&t_path, out).map_err(|e| format!("{t_name}: {e}"))
         })
         .collect();

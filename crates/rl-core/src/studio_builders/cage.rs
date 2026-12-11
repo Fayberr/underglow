@@ -79,7 +79,7 @@ fn is_arena_file(name: &str) -> bool {
 /// A copy of a map's main file whose level holds only the arena: the world settings, the actors that draw arena pieces
 /// (grouped actors keep just those pieces), and no map script. Collision, boost pads, goals and everything around stay
 /// out, as the surroundings map has its own. `None` if the main file draws no arena piece.
-fn cut_out_arena(upk: &UnpackedUpk, raw: &[u8], key: &[u8; 32]) -> Result<Option<Vec<u8>>, String> {
+fn cut_out_arena(upk: &UnpackedUpk, raw: &[u8], key: &[u8; 32], slot_guid: Option<[u8; 16]>) -> Result<Option<Vec<u8>>, String> {
     // Which actors draw arena pieces, and which of their components.
     let mut pieces: std::collections::HashMap<i32, HashSet<i32>> = std::collections::HashMap::new();
     for (i, e) in upk.exports.iter().enumerate() {
@@ -153,7 +153,12 @@ fn cut_out_arena(upk: &UnpackedUpk, raw: &[u8], key: &[u8; 32]) -> Result<Option
         }
     }
 
-    rebuild_upk_full_to_vec(raw, upk, &upk.file_bytes, &replacements, &[], &[], &[], key).map(Some)
+    let mut built = rebuild_upk_full_to_vec(raw, upk, &upk.file_bytes, &replacements, &[], &[], &[], key)?;
+    // The carrier must answer to its own package identity, or online play refuses it.
+    if let Some(g) = slot_guid {
+        set_package_guid(&mut built, g)?;
+    }
+    Ok(Some(built))
 }
 
 /// One edit pass over a level file of the surroundings: hides its arena pieces and, if `load` names files, makes it load
@@ -307,7 +312,8 @@ pub fn put_arena_into_maps(cooked_dir: &Path, source: &str, maps: &[String]) -> 
     let mut load: Vec<String> = streaming(&upk).into_iter().map(|(_, n)| n).filter(|n| is_arena_file(n) && file(n).is_some()).collect();
     if let Some(slot) = file(CARRIER) {
         let (slot_upk, _) = unpack_upk_from_disk(&pristine(&slot))?;
-        if let Some(bytes) = cut_out_arena(&upk, &raw, &slot_upk.key)? {
+        let slot_guid = extract_package_guid(&slot_upk.file_bytes);
+        if let Some(bytes) = cut_out_arena(&upk, &raw, &slot_upk.key, slot_guid)? {
             verify_written_upk(&bytes, &slot, None)?;
             write(&slot, bytes)?;
             load.push(CARRIER.into());
