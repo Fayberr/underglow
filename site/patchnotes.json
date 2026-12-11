@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.20",
+    "date": "2026-12-11",
+    "notes": "Much faster Play and Restore originals. Originals are now moved aside instead of copied, and files are no longer read through again to check them.\nPressing Play with an unchanged setup now starts the game right away: nothing is rewritten when your setup is already in the game.\nRestore originals now takes about a second instead of half a minute."
+  },
+  {
     "version": "0.2.19",
     "date": "2026-12-11",
     "notes": "Surroundings and arena: every normal-size map can now be either one. For example the Neo Tokyo arena inside Champions Field.\nStill experimental: a mix can leave stray pieces or fail to load. Try it in free play first; Restore originals undoes it."
