@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.17",
+    "date": "2026-12-11",
+    "notes": "Custom skies: one sky for every map, looking the same everywhere.\nFixed: the sky was warped on Champions Field and showed twice on Farmstead and similar maps.\nThe Skies page has no arena picker any more. Setups with skies for single arenas use the one for every arena, or else the first.\nThe sky now goes into 75 map files, so pressing Play takes longer with a custom sky. Restore originals undoes it."
+  },
+  {
     "version": "0.2.16",
     "date": "2026-12-11",
     "notes": "Custom skies: no more split straight overhead on Mannfield, DFH Stadium, Urban Central, Utopia, Beckwith Park and other arenas with the same dome.\nNew on the Maps page: Arena look. Pick an arena and every standard-size arena looks like it, sky included.\nKeep my changes when playing online is now on for new installs. Your own choice stays as it is."
