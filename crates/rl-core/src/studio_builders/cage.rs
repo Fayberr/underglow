@@ -56,7 +56,7 @@ fn serial_of<'a>(upk: &'a UnpackedUpk, i: usize) -> &'a [u8] {
 }
 
 /// The streaming entries of a level file: (export index, name of the file it loads).
-pub(super) fn streaming(upk: &UnpackedUpk) -> Vec<(usize, String)> {
+fn streaming(upk: &UnpackedUpk) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (i, e) in upk.exports.iter().enumerate() {
         if !upk.export_class_name(e).starts_with("LevelStreaming") {

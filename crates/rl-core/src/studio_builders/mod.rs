@@ -39,7 +39,6 @@ mod ball_presets;
 mod audio;
 mod effects;
 mod cage;
-mod arena_visuals;
 
 pub use decal_project::*;
 pub use hud::*;
@@ -49,7 +48,6 @@ pub use ball_presets::*;
 pub use audio::*;
 pub use effects::*;
 pub use cage::*;
-pub(crate) use arena_visuals::apply_visual_layers;
 
 #[cfg(test)]
 mod splash_tests {

@@ -1,5 +1,5 @@
 //! Official 96-Arena Rocket League Map Swapper (Standard, Custom Default Size, Labs & Special)
-//! and visual customization of the original standard-size maps.
+//! and Parallel "Override All Default-Size Maps" Re-Key Engine.
 
 use crate::icon_system::extract_texture_from_upk;
 use crate::upk_engine::{
@@ -328,6 +328,32 @@ fn takes_arena_look(spec: &StandardMapSpec) -> bool {
     spec.is_default_size && !low.starts_with("labs_") && !low.starts_with("wasteland_art_") && low != "woods_forest_p.upk"
 }
 
+/// Only the start of a package, up to the end of its header: enough to find its key, without reading the whole file.
+fn read_upk_head(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut f = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut head = vec![0u8; 64 * 1024];
+    let n = f.read(&mut head).map_err(|e| e.to_string())?;
+    head.truncate(n);
+    let want = parse_upk_prefix(&head)?.total_header_size + 64;
+    if want > head.len() {
+        let mut rest = Vec::new();
+        f.take((want - head.len()) as u64).read_to_end(&mut rest).map_err(|e| e.to_string())?;
+        head.extend(rest);
+    }
+    Ok(head)
+}
+
+/// The maps `apply_arena_look_everywhere` writes over for this donor, by their file names in the folder.
+pub fn arena_look_targets(cooked_dir: &Path, donor: &str) -> Vec<String> {
+    let files = cooked_files_by_lower_name(cooked_dir);
+    STANDARD_SOCCAR_MAPS
+        .iter()
+        .filter(|m| takes_arena_look(m) && !m.upk_name.eq_ignore_ascii_case(donor))
+        .filter_map(|m| files.get(&m.upk_name.to_ascii_lowercase()).cloned())
+        .collect()
+}
+
 /// Real file names in the cooked folder by lower-case name (the table's spelling differs from the files'; Windows does
 /// not care, other systems do).
 fn cooked_files_by_lower_name(cooked_dir: &Path) -> std::collections::HashMap<String, String> {
@@ -355,20 +381,52 @@ pub fn list_arena_looks(cooked_dir: &Path) -> Vec<(String, String)> {
     v
 }
 
-/// Uses the same map for the exterior scenery and pitch visuals of other standard-size maps.
+/// Copies `donor` over every other default-size arena in the folder, each re-keyed to the file it replaces. The donor
+/// is read as it is now, so a sky already put into it comes along; everything else starts from its pristine backup.
+/// Returns how many arenas changed and what went wrong with the others.
 pub fn apply_arena_look_everywhere(cooked_dir: &Path, donor: &str) -> Result<(usize, Vec<String>), String> {
-    apply_arena_visuals(cooked_dir, Some(donor), Some(donor))
-}
+    crate::upk_engine::ensure_rl_closed_for_write(cooked_dir)?;
+    let files = cooked_files_by_lower_name(cooked_dir);
+    let donor_low = donor.to_ascii_lowercase();
+    if !STANDARD_SOCCAR_MAPS.iter().any(|m| takes_arena_look(m) && m.upk_name.eq_ignore_ascii_case(donor)) {
+        return Err(format!("{donor} is not a standard-size arena"));
+    }
+    let donor_file = files.get(&donor_low).ok_or_else(|| format!("{donor} is not in your game folder"))?;
+    let donor_path = cooked_dir.join(donor_file);
+    let donor_raw = fs::read(&donor_path).map_err(|e| e.to_string())?;
+    let donor_pfx = parse_upk_prefix(&donor_raw)?;
+    let (_, donor_key, _) = decrypt_upk_header(&donor_path, &donor_raw, &donor_pfx)?;
 
-/// Selects scenery and pitch visuals independently while each map keeps its native level and dependencies.
-pub fn apply_arena_visuals(cooked_dir: &Path, surroundings: Option<&str>, pitch: Option<&str>) -> Result<(usize, Vec<String>), String> {
-    let maps = list_arena_looks(cooked_dir);
-    let resolve = |name: &str| maps.iter()
-        .find(|(_, file)| file.eq_ignore_ascii_case(name))
-        .map(|(_, file)| cooked_dir.join(file))
-        .ok_or_else(|| format!("{name} is not a standard-size arena in your game folder"));
-    let surroundings = surroundings.map(resolve).transpose()?;
-    let pitch = pitch.map(resolve).transpose()?;
-    let targets: Vec<_> = maps.into_iter().map(|(_, file)| cooked_dir.join(file)).collect();
-    crate::studio_builders::apply_visual_layers(cooked_dir, &targets, surroundings.as_deref(), pitch.as_deref())
+    let targets: Vec<&String> = STANDARD_SOCCAR_MAPS
+        .iter()
+        .filter(|m| takes_arena_look(m))
+        .map(|m| m.upk_name.to_ascii_lowercase())
+        .filter(|low| *low != donor_low)
+        .filter_map(|low| files.get(&low))
+        .collect();
+    let results: Vec<Result<(), String>> = targets
+        .par_iter()
+        .map(|t_name| {
+            let t_path = cooked_dir.join(t_name);
+            let t_bak = bak_path_for(&t_path);
+            let key_src = if t_bak.is_file() { t_bak } else { t_path.clone() };
+            let t_raw = read_upk_head(&key_src).map_err(|e| format!("{t_name}: {e}"))?;
+            let t_pfx = parse_upk_prefix(&t_raw).map_err(|e| format!("{t_name}: {e}"))?;
+            let (_, t_key, _) = decrypt_upk_header(&key_src, &t_raw, &t_pfx).map_err(|e| format!("{t_name}: {e}"))?;
+            let t_guid = extract_package_guid(&t_raw);
+            let mut out = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key).map_err(|e| format!("{t_name}: {e}"))?;
+            // The copy must answer to the target's package identity, or online play refuses the map.
+            if let Some(g) = t_guid {
+                set_package_guid(&mut out, g).map_err(|e| format!("{t_name}: {e}"))?;
+            }
+            write_game_file(&t_path, out).map_err(|e| format!("{t_name}: {e}"))
+        })
+        .collect();
+    clear_rl_texture_cache();
+    let done = results.iter().filter(|r| r.is_ok()).count();
+    let failed: Vec<String> = results.into_iter().filter_map(Result::err).collect();
+    if done == 0 {
+        return Err(failed.into_iter().next().unwrap_or_else(|| "No other standard-size arena found in your game folder".into()));
+    }
+    Ok((done, failed))
 }
