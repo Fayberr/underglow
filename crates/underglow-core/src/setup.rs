@@ -216,6 +216,28 @@ impl PartialEq for Setup {
 }
 
 impl Setup {
+    /// The setup without the parts that change map or mode packages. When joining a match the game
+    /// checks those packages against the server and refuses the match on any difference, so online
+    /// play always puts them back. Item looks (swaps, decals, ball, meter, pictures, sounds) stay.
+    pub fn online_safe(&self) -> Setup {
+        let mut s = self.clone();
+        s.skies.clear();
+        s.cage = None;
+        s.arena_look = None;
+        s.map = None;
+        s.hide_demolitions = false;
+        s
+    }
+
+    /// True when the setup changes map or mode packages, which online play has to put back.
+    pub fn changes_maps(&self) -> bool {
+        !self.skies.is_empty()
+            || self.cage.is_some()
+            || self.arena_look.is_some()
+            || self.map.is_some()
+            || self.hide_demolitions
+    }
+
     /// Adds a swap, replacing any earlier one on the same owned item.
     pub fn put_swap(&mut self, op: SwapOp) {
         self.swaps.retain(|s| s.owned_id != op.owned_id);
@@ -712,6 +734,22 @@ pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn online_play_puts_maps_back_but_keeps_item_looks() {
+        let mut s = Setup::default();
+        s.put_swap(SwapOp { owned_id: 1907, shown_id: 1907, paint: Some("Titanium White".into()), strip_owned_paint: true, second: None, glow: Some(3.0) });
+        s.skies.push(SkyOp { arena: ALL_ARENAS.into(), image: "x".into(), brightness: 1.0, hide_clouds: false });
+        s.arena_look = Some(ArenaLookOp { file: "CS_P.upk".into(), name: "Champions Field".into() });
+        s.cage = Some(ArenaLookOp { file: "NeoTokyo_Standard_P.upk".into(), name: "Neo Tokyo".into() });
+        s.hide_demolitions = true;
+        assert!(s.changes_maps());
+        let online = s.online_safe();
+        assert_eq!(online.swaps.len(), 1);
+        assert!(online.skies.is_empty() && online.arena_look.is_none() && online.cage.is_none() && !online.hide_demolitions);
+        assert!(!online.changes_maps());
+        assert!(!Setup::default().changes_maps());
+    }
 
     #[test]
     fn put_swap_replaces_same_owned_item() {

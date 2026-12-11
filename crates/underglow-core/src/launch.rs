@@ -395,7 +395,12 @@ fn prepare_online<P: FnMut(usize, usize, &str)>(
 ) -> Result<PlayOutcome, String> {
     let mut out = PlayOutcome::default();
     let restored = if opts.keep_changes {
-        replay_setup(install, journal, catalog, setup, progress, &mut out)
+        // Maps and mode packages are version-checked by the server, so only the item looks can stay.
+        if setup.changes_maps() {
+            out.notes.push("Maps and arenas are back to original for online play. Your item looks stay.".into());
+        }
+        let online = setup.online_safe();
+        replay_setup(install, journal, catalog, &online, progress, &mut out)
     } else {
         let r = journal.restore_all(install);
         journal.save()?;

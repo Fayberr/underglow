@@ -130,7 +130,7 @@ export function SettingsPage() {
                 checked={s.keepSwapsOnline}
                 onChange={(v) => void save({ keepSwapsOnline: v })}
                 title="Keep my changes when playing online"
-                detail="Play online then puts your swaps, decals, ball, boost meter and map into the game before starting it, instead of leaving the files original."
+                detail="Play online then puts your item swaps, decals, ball, boost meter and pictures into the game before starting it. Maps and arenas always go back to original online, because the server checks their version and refuses the match otherwise."
               />
               {s.keepSwapsOnline && (
                 <Notice>

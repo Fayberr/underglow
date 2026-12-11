@@ -23,7 +23,7 @@ This is an early version. Most features have not been tested in game yet.
 ## Play online, play offline, restore
 
 - **Play offline** puts the original files back, applies your whole setup, starts BakkesMod if you want it, and starts Rocket League without Easy Anti-Cheat (`-noeac`). On Epic the launch option is set in the Epic Games Launcher settings, which needs the launcher closed for a moment.
-- **Play online** removes `-noeac` again and starts Rocket League normally with anti-cheat. With "Keep my changes when playing online" (Settings, on by default) it puts your swaps, decals, ball, boost meter and map into the game first; switch that off and Play online puts every original file back instead.
+- **Play online** removes `-noeac` again and starts Rocket League normally with anti-cheat. With "Keep my changes when playing online" (Settings, on by default) it puts your item swaps, decals, ball, boost meter and pictures into the game first. Maps and arenas always go back to original online, because the game checks their version against the server and refuses the match on any difference; switch the setting off and Play online puts every original file back instead.
 - **Restore originals** puts every changed game file back without starting anything.
 - **Restore after the game** (Settings) puts the originals back by itself once Rocket League closes.
 
