@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.24",
+    "date": "2026-12-11",
+    "notes": "Fixed the version mismatch when joining a match with an arena or surroundings change, for example \"Package 'FF_Dusk_P' version mismatch\".\n\nThe arena look and the arena carrier copied the other map's package identity along with its files. The game checks that identity with the server when joining and refuses the match when it differs. Copies now keep the identity of the map they replace. Sky and demolition changes already kept it, which is why those worked online.\n\nNothing is turned off. Every feature still works online as before."
+  },
+  {
     "version": "0.2.23",
     "date": "2026-12-11",
     "notes": "Items can now replace themselves. Pick the same item as the one you own to repaint it in place: it keeps its name and its place in your garage, only you see the new look.\n\nThis is for when you own one variant and want that same item in a different color or with more glow, without swapping in a different item or equipping something else in game. The \"Replace which item you own\" list now includes the item you are looking at."
