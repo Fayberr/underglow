@@ -315,8 +315,37 @@ pub fn reset_all_standard_maps(cooked_dir: &Path) -> usize {
 
 /// Default-size arenas a look can go onto: same field and walls, so nothing about play changes. Labs 4v4 fields are
 /// bigger than the rest even though the table counts them as default size, so they stay as they are.
+/// `Wasteland_Art_*` and `Woods_Forest_P` are pieces other maps load, not maps of their own: overwriting them would load
+/// a second arena into those maps.
 fn takes_arena_look(spec: &StandardMapSpec) -> bool {
-    spec.is_default_size && !spec.upk_name.to_ascii_lowercase().starts_with("labs_")
+    let low = spec.upk_name.to_ascii_lowercase();
+    spec.is_default_size && !low.starts_with("labs_") && !low.starts_with("wasteland_art_") && low != "woods_forest_p.upk"
+}
+
+/// Only the start of a package, up to the end of its header: enough to find its key, without reading the whole file.
+fn read_upk_head(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut f = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut head = vec![0u8; 64 * 1024];
+    let n = f.read(&mut head).map_err(|e| e.to_string())?;
+    head.truncate(n);
+    let want = parse_upk_prefix(&head)?.total_header_size + 64;
+    if want > head.len() {
+        let mut rest = Vec::new();
+        f.take((want - head.len()) as u64).read_to_end(&mut rest).map_err(|e| e.to_string())?;
+        head.extend(rest);
+    }
+    Ok(head)
+}
+
+/// The maps `apply_arena_look_everywhere` writes over for this donor, by their file names in the folder.
+pub fn arena_look_targets(cooked_dir: &Path, donor: &str) -> Vec<String> {
+    let files = cooked_files_by_lower_name(cooked_dir);
+    STANDARD_SOCCAR_MAPS
+        .iter()
+        .filter(|m| takes_arena_look(m) && !m.upk_name.eq_ignore_ascii_case(donor))
+        .filter_map(|m| files.get(&m.upk_name.to_ascii_lowercase()).cloned())
+        .collect()
 }
 
 /// Real file names in the cooked folder by lower-case name (the table's spelling differs from the files'; Windows does
@@ -339,7 +368,7 @@ pub fn list_arena_looks(cooked_dir: &Path) -> Vec<(String, String)> {
     let mut v: Vec<(String, String)> = STANDARD_SOCCAR_MAPS
         .iter()
         // Not maps of their own: pieces another map loads.
-        .filter(|m| takes_arena_look(m) && !m.upk_name.starts_with("Wasteland_Art_") && !m.upk_name.eq_ignore_ascii_case("Woods_Forest_P.upk"))
+        .filter(|m| takes_arena_look(m))
         .filter_map(|m| files.get(&m.upk_name.to_ascii_lowercase()).map(|f| (m.display_name.to_string(), f.clone())))
         .collect();
     v.sort();
@@ -375,7 +404,7 @@ pub fn apply_arena_look_everywhere(cooked_dir: &Path, donor: &str) -> Result<(us
             let t_path = cooked_dir.join(t_name);
             let t_bak = bak_path_for(&t_path);
             let key_src = if t_bak.is_file() { t_bak } else { t_path.clone() };
-            let t_raw = fs::read(&key_src).map_err(|e| format!("{t_name}: {e}"))?;
+            let t_raw = read_upk_head(&key_src).map_err(|e| format!("{t_name}: {e}"))?;
             let t_pfx = parse_upk_prefix(&t_raw).map_err(|e| format!("{t_name}: {e}"))?;
             let (_, t_key, _) = decrypt_upk_header(&key_src, &t_raw, &t_pfx).map_err(|e| format!("{t_name}: {e}"))?;
             let out = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key).map_err(|e| format!("{t_name}: {e}"))?;

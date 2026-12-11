@@ -6,14 +6,15 @@
 
 use crate::assets;
 use crate::game::Install;
-use crate::journal::Journal;
+use crate::journal::{AppliedSteps, Journal, RestoreReport, StepRecord};
+use std::collections::{HashMap, HashSet};
 use crate::sounds::{self, SoundChange, SoundOp, SoundTarget};
 use image::{imageops::FilterType, DynamicImage, RgbaImage};
 use rl_swapper::custom_studio::{
     inject_alphaconsole_decal_with_options, inject_custom_banner, inject_custom_pfp, AlphaConsoleBallPack,
     AlphaConsoleDecalPack,
 };
-use rl_swapper::map_editor::{apply_arena_look_everywhere, list_arena_looks};
+use rl_swapper::map_editor::{apply_arena_look_everywhere, arena_look_targets, list_arena_looks};
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
@@ -302,6 +303,8 @@ pub struct OpResult {
 #[serde(rename_all = "camelCase")]
 pub struct ApplyReport {
     pub results: Vec<OpResult>,
+    /// Parts of the setup already in the game as they are, so not written again.
+    pub kept: usize,
 }
 
 impl ApplyReport {
@@ -431,10 +434,13 @@ pub fn apply_picture(install: &Install, journal: &mut Journal, catalog: &[Catalo
     })
 }
 
-pub fn apply_sky(install: &Install, journal: &mut Journal, op: &SkyOp) -> OpResult {
+/// `arena`: the surroundings put over the standard maps afterwards; those maps are left out, as they get overwritten.
+pub fn apply_sky(install: &Install, journal: &mut Journal, op: &SkyOp, arena: Option<&ArenaLookOp>) -> OpResult {
     run_op(install, journal, "Sky on every map", || {
         let img = assets::load(&op.image)?;
-        let (done, failed) = inject_sky_everywhere(&install.cooked, &img, op.brightness.clamp(0.2, 2.5), op.hide_clouds)?;
+        let skip = arena.map(|a| arena_look_targets(&install.cooked, &a.file)).unwrap_or_default();
+        let (done, failed) =
+            inject_sky_everywhere(&install.cooked, &img, op.brightness.clamp(0.2, 2.5), op.hide_clouds, &skip)?;
         for f in &failed {
             crate::paths::log(&format!("sky skipped: {f}"));
         }
@@ -523,74 +529,180 @@ pub fn apply_sound(install: &Install, journal: &mut Journal, catalog: &[CatalogI
     })
 }
 
-/// Writes every game-file change in the setup. Callers restore originals first for a clean replay.
+/// One part of the setup, ready to put into the game.
+struct Planned<'a> {
+    key: String,
+    /// Everything this part depends on: equal means it would write the same files the same way.
+    fingerprint: String,
+    run: Box<dyn FnOnce(&mut Journal) -> OpResult + 'a>,
+}
+
+fn json<T: Serialize>(v: &T) -> String {
+    serde_json::to_string(v).unwrap_or_default()
+}
+
+/// The setup's parts in the order they go in. Later parts build on earlier ones where they share files.
+fn plan<'a>(install: &'a Install, catalog: &'a [CatalogItem], setup: &'a Setup) -> Vec<Planned<'a>> {
+    let mut v: Vec<Planned<'a>> = Vec::new();
+    let mut add = |key: String, fingerprint: String, run: Box<dyn FnOnce(&mut Journal) -> OpResult + 'a>| {
+        let mut key = key;
+        while v.iter().any(|p| p.key == key) {
+            key.push('+');
+        }
+        v.push(Planned { key, fingerprint, run });
+    };
+    for s in &setup.swaps {
+        add(format!("swap:{}", s.owned_id), json(s), Box::new(move |j| apply_swap(install, j, catalog, s)));
+    }
+    for d in &setup.decals {
+        add(format!("decal:{}", d.decal_id), json(d), Box::new(move |j| apply_decal(install, j, catalog, d)));
+    }
+    if let Some(b) = &setup.ball {
+        add("ball".into(), json(b), Box::new(move |j| apply_ball(install, j, b)));
+    }
+    if let Some(h) = &setup.hud {
+        add("hud".into(), json(h), Box::new(move |j| apply_hud(install, j, h)));
+    }
+    for p in &setup.pictures {
+        add(format!("picture:{}", p.item_id), json(p), Box::new(move |j| apply_picture(install, j, catalog, p)));
+    }
+    let arena = setup.arena_look.as_ref();
+    let sky = setup.sky();
+    if let Some(sky) = sky {
+        add("sky".into(), json(&(sky, arena)), Box::new(move |j| apply_sky(install, j, sky, arena)));
+    }
+    // After the sky: the chosen arena goes into the surroundings, and those then go over the other maps as they are, so
+    // sky and arena come along.
+    if let Some(c) = &setup.cage {
+        add("cage".into(), json(&(c, arena)), Box::new(move |j| apply_cage(install, j, c, arena)));
+    }
+    if let Some(a) = arena {
+        // It copies the surroundings map as sky and arena left it, so it depends on both, not only on its own choice.
+        // (The only part reading another part's output; parts that share written files are handled by the files.)
+        let reads = json(&(a, sky, &setup.cage));
+        add("arena".into(), reads, Box::new(move |j| apply_arena_look(install, j, a)));
+    }
+    if let Some(l) = &setup.loading {
+        add("loading".into(), json(l), Box::new(move |j| apply_loading(install, j, l)));
+    }
+    for sound in &setup.sounds {
+        add(format!("sound:{}", json(&sound.target)), json(sound), Box::new(move |j| apply_sound(install, j, catalog, sound)));
+    }
+    if let Some(m) = &setup.map {
+        add("map".into(), json(m), Box::new(move |j| apply_map(install, j, m)));
+    }
+    // After the ball: both change the same mode packages, and this one builds on the file as it is.
+    if setup.hide_demolitions {
+        add("hide-demolitions".into(), String::new(), Box::new(move |j| run_op(install, j, "Hide demolitions", || hide_demolition_effect(&install.cooked))));
+    }
+    v
+}
+
+/// What putting a setup in did.
+#[derive(Debug, Default)]
+pub struct ApplyRun {
+    /// Originals that had to be put back first, when not every part could be kept.
+    pub restore: Option<RestoreReport>,
+    pub report: ApplyReport,
+}
+
+/// Runs the parts not kept (`keep[i]` is the earlier record of a part left as it is). Stops when a part writes a
+/// file that a later kept part wrote: that part would have to come after it again, so the caller starts over in full.
+fn run_parts<P: FnMut(usize, usize, &str)>(
+    journal: &mut Journal,
+    parts: Vec<Planned<'_>>,
+    keep: Vec<Option<StepRecord>>,
+    progress: &mut P,
+) -> Option<(ApplyReport, Vec<StepRecord>)> {
+    let total = keep.iter().filter(|k| k.is_none()).count();
+    let mut rep = ApplyReport { kept: total.abs_diff(keep.len()), ..Default::default() };
+    let mut steps = Vec::with_capacity(parts.len());
+    let mut done = 0;
+    let later: Vec<Option<HashSet<String>>> =
+        keep.iter().map(|k| k.as_ref().map(|r| r.files.iter().cloned().collect())).collect();
+    for (i, (part, kept)) in parts.into_iter().zip(keep).enumerate() {
+        if let Some(record) = kept {
+            steps.push(record);
+            continue;
+        }
+        let r = (part.run)(journal);
+        let touched = std::mem::take(&mut journal.last_touched);
+        if later[i + 1..].iter().flatten().any(|files| touched.iter().any(|f| files.contains(f))) {
+            return None;
+        }
+        done += 1;
+        progress(done, total, &r.label);
+        steps.push(StepRecord { key: part.key, fingerprint: part.fingerprint, ok: r.ok, files: touched });
+        rep.results.push(r);
+    }
+    Some((rep, steps))
+}
+
+/// Brings the game folder to exactly this setup. When the folder holds what Underglow last wrote (`base`: game and
+/// Underglow builds), only the parts that changed are redone: their files are put back and written again, together
+/// with every other part that shares one of those files, in the usual order. Otherwise, or when parts overlap in a way
+/// that would change the result, all originals go back and everything is written from the start.
 pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
     install: &Install,
     journal: &mut Journal,
     catalog: &[CatalogItem],
     setup: &Setup,
+    base: &str,
     mut progress: P,
-) -> ApplyReport {
-    let total = setup.game_change_count();
-    let mut done = 0;
-    let mut rep = ApplyReport::default();
-    let mut step = |r: OpResult, rep: &mut ApplyReport, done: &mut usize| {
-        *done += 1;
-        progress(*done, total, &r.label);
-        rep.results.push(r);
+) -> ApplyRun {
+    let mut out = ApplyRun::default();
+    journal.in_setup = true;
+    let parts = plan(install, catalog, setup);
+    let mut keep: Vec<Option<StepRecord>> = parts.iter().map(|_| None).collect();
+    let mut partial = false;
+    if let Some(old) = journal.current_steps(install, base).cloned() {
+        let by_key: HashMap<&str, &StepRecord> = old.steps.iter().map(|r| (r.key.as_str(), r)).collect();
+        for (k, p) in keep.iter_mut().zip(&parts) {
+            *k = by_key.get(p.key.as_str()).filter(|r| r.ok && r.fingerprint == p.fingerprint).map(|r| (*r).clone());
+        }
+        let kept_keys: HashSet<&str> = keep.iter().flatten().map(|r| r.key.as_str()).collect();
+        let mut dirty: HashSet<String> =
+            old.steps.iter().filter(|r| !kept_keys.contains(r.key.as_str())).flat_map(|r| r.files.iter().cloned()).collect();
+        // A kept part that shares a file with one being redone loses its changes there, so it is redone too.
+        loop {
+            let mut grew = false;
+            for k in keep.iter_mut() {
+                if k.as_ref().is_some_and(|r| r.files.iter().any(|f| dirty.contains(f))) {
+                    dirty.extend(k.take().into_iter().flat_map(|r| r.files));
+                    grew = true;
+                }
+            }
+            if !grew {
+                break;
+            }
+        }
+        partial = journal.restore_files(&dirty).is_ok();
+    }
+    if !partial {
+        keep = parts.iter().map(|_| None).collect();
+    }
+
+    let result = if partial { run_parts(journal, parts, keep, &mut progress) } else { None };
+    let (report, steps) = match result {
+        Some(done) => done,
+        None => {
+            let r = journal.restore_all(install);
+            let failed = !r.failed.is_empty();
+            out.restore = Some(r);
+            if failed {
+                journal.in_setup = false;
+                return out;
+            }
+            let parts = plan(install, catalog, setup);
+            let keep = parts.iter().map(|_| None).collect();
+            run_parts(journal, parts, keep, &mut progress).unwrap_or_default()
+        }
     };
-    for s in &setup.swaps {
-        let r = apply_swap(install, journal, catalog, s);
-        step(r, &mut rep, &mut done);
-    }
-    for d in &setup.decals {
-        let r = apply_decal(install, journal, catalog, d);
-        step(r, &mut rep, &mut done);
-    }
-    if let Some(b) = &setup.ball {
-        let r = apply_ball(install, journal, b);
-        step(r, &mut rep, &mut done);
-    }
-    if let Some(h) = &setup.hud {
-        let r = apply_hud(install, journal, h);
-        step(r, &mut rep, &mut done);
-    }
-    for p in &setup.pictures {
-        let r = apply_picture(install, journal, catalog, p);
-        step(r, &mut rep, &mut done);
-    }
-    if let Some(sky) = setup.sky() {
-        let r = apply_sky(install, journal, sky);
-        step(r, &mut rep, &mut done);
-    }
-    // After the sky: the chosen arena goes into the surroundings, and those then go over the other maps as they are, so
-    // sky and arena come along.
-    if let Some(c) = &setup.cage {
-        let r = apply_cage(install, journal, c, setup.arena_look.as_ref());
-        step(r, &mut rep, &mut done);
-    }
-    if let Some(a) = &setup.arena_look {
-        let r = apply_arena_look(install, journal, a);
-        step(r, &mut rep, &mut done);
-    }
-    if let Some(l) = &setup.loading {
-        let r = apply_loading(install, journal, l);
-        step(r, &mut rep, &mut done);
-    }
-    for sound in &setup.sounds {
-        let r = apply_sound(install, journal, catalog, sound);
-        step(r, &mut rep, &mut done);
-    }
-    if let Some(m) = &setup.map {
-        let r = apply_map(install, journal, m);
-        step(r, &mut rep, &mut done);
-    }
-    // After the ball: both change the same mode packages, and this one builds on the file as it is.
-    if setup.hide_demolitions {
-        let r = run_op(install, journal, "Hide demolitions", || hide_demolition_effect(&install.cooked));
-        step(r, &mut rep, &mut done);
-    }
-    rep
+    journal.in_setup = false;
+    journal.steps = Some(AppliedSteps { base: base.into(), steps });
+    let _ = journal.save();
+    out.report = report;
+    out
 }
 
 #[cfg(test)]

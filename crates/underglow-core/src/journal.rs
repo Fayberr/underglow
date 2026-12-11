@@ -41,9 +41,36 @@ pub struct Journal {
     pub entries: BTreeMap<String, Entry>,
     /// Files we added to the game folder.
     pub added: BTreeMap<String, PathBuf>,
-    /// What the game folder holds right now, when it is exactly a whole setup Underglow put in (see `mark_applied`).
+    /// The setup the game folder holds right now, step by step, when Underglow put it in and nothing else changed the
+    /// folder since. Lets Play redo only the steps that changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub applied: Option<String>,
+    pub steps: Option<AppliedSteps>,
+    /// Files the last recorded operation changed or added, by lowercase path.
+    #[serde(skip)]
+    pub last_touched: Vec<String>,
+    /// Set while a setup is being put in, so recording its steps does not forget the steps.
+    #[serde(skip)]
+    pub in_setup: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedSteps {
+    /// Game build and Underglow build the steps were written with.
+    pub base: String,
+    pub steps: Vec<StepRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepRecord {
+    /// Which part of the setup, e.g. `sky` or `swap:123`.
+    pub key: String,
+    /// Everything the step depends on; equal means it would write the same again.
+    pub fingerprint: String,
+    pub ok: bool,
+    /// Game files it changed or added, by lowercase path.
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -174,6 +201,7 @@ impl Journal {
     pub fn record(&mut self, install: &Install, before: &Snapshot, label: &str) -> usize {
         let build = install.build_fingerprint();
         let mut touched = 0;
+        let mut keys: Vec<String> = Vec::new();
         for d in watched_dirs(install) {
             for (p, now) in list_stats(&d) {
                 if is_temp(&p) {
@@ -182,6 +210,9 @@ impl Journal {
                 let prev = before.stats.get(&p).copied();
                 if is_bak(&p) {
                     let target = target_of_bak(&p);
+                    if !before.stats.contains_key(&p) {
+                        keys.push(key(&target));
+                    }
                     self.entries.entry(key(&target)).or_insert_with(|| Entry {
                         path: target.clone(),
                         original_sha: String::new(),
@@ -196,6 +227,7 @@ impl Journal {
                 if prev.is_none() && !bak_of(&p).exists() {
                     // A file the game did not have before this operation.
                     self.added.insert(key(&p), p.clone());
+                    keys.push(key(&p));
                     touched += 1;
                     continue;
                 }
@@ -203,6 +235,7 @@ impl Journal {
                     if let Some(e) = self.entries.get_mut(&key(&p)) {
                         e.written_sha = None;
                         e.written_sig = Some(now);
+                        keys.push(key(&p));
                         e.label = label.to_string();
                         e.at = now_secs();
                         touched += 1;
@@ -216,8 +249,13 @@ impl Journal {
                 e.written_sig = file_signature(&e.path);
             }
         }
-        // Something changed the game folder outside a whole setup, or a setup is being put in step by step.
-        self.applied = None;
+        keys.sort();
+        keys.dedup();
+        self.last_touched = keys;
+        // Something changed the game folder outside putting in a setup.
+        if !self.in_setup {
+            self.steps = None;
+        }
         touched
     }
 
@@ -244,7 +282,7 @@ impl Journal {
     pub fn restore_all(&mut self, install: &Install) -> RestoreReport {
         let build = install.build_fingerprint();
         let mut rep = RestoreReport::default();
-        self.applied = None;
+        self.steps = None;
 
         let mut baks: Vec<PathBuf> = Vec::new();
         for d in watched_dirs(install) {
@@ -317,18 +355,10 @@ fn restore_one(bak: &Path, target: &Path) -> Result<(), String> {
 }
 
 impl Journal {
-    /// Notes that the game folder now holds exactly the setup with this fingerprint, written just now.
-    pub fn mark_applied(&mut self, fingerprint: String) {
-        self.applied = Some(fingerprint);
-    }
-
-    /// Whether the game folder still holds exactly the setup with this fingerprint: every changed file is as Underglow
-    /// wrote it, every original is still kept, and nothing else changed the folder since. Then putting the originals
-    /// back and writing the same setup again would end where it started.
-    pub fn still_applied(&self, install: &Install, fingerprint: &str) -> bool {
-        if self.applied.as_deref() != Some(fingerprint) {
-            return false;
-        }
+    /// The steps the game folder holds, if every changed file is still as Underglow wrote it, every original is still
+    /// kept, and the game and Underglow builds are the ones the steps were written with.
+    pub fn current_steps(&self, install: &Install, base: &str) -> Option<&AppliedSteps> {
+        let steps = self.steps.as_ref().filter(|s| s.base == base)?;
         let mut baks = HashSet::new();
         for d in watched_dirs(install) {
             for p in list_files(&d) {
@@ -337,11 +367,32 @@ impl Journal {
                 }
             }
         }
-        baks.len() == self.entries.len()
+        let intact = baks.len() == self.entries.len()
             && self.entries.iter().all(|(k, e)| {
                 baks.contains(k) && e.written_sig.is_some() && file_signature(&e.path) == e.written_sig
             })
-            && self.added.values().all(|p| p.is_file())
+            && self.added.values().all(|p| p.is_file());
+        intact.then_some(steps)
+    }
+
+    /// Puts these files back as the game shipped them: originals moved back, added files removed.
+    pub fn restore_files(&mut self, keys: &HashSet<String>) -> Result<(), String> {
+        for k in keys {
+            if let Some(e) = self.entries.get(k).cloned() {
+                let bak = bak_of(&e.path);
+                if bak.exists() {
+                    restore_one(&bak, &e.path).map_err(|err| format!("{}: {err}", e.path.display()))?;
+                }
+                self.entries.remove(k);
+            }
+            if let Some(p) = self.added.get(k).cloned() {
+                if p.exists() {
+                    fs::remove_file(&p).map_err(|err| format!("{}: {err}", p.display()))?;
+                }
+                self.added.remove(k);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -492,35 +543,41 @@ mod tests {
     }
 
     #[test]
-    fn a_setup_counts_as_applied_until_anything_changes() {
+    fn steps_count_until_anything_else_changes_the_folder() {
         let t = tempfile::tempdir().unwrap();
         let inst = fake_install(t.path());
-        let pkg = inst.cooked.join("Body_Octane_SF.upk");
-        fs::write(&pkg, b"original").unwrap();
-        let mut j = Journal::default();
+        let a = inst.cooked.join("A_SF.upk");
+        let b = inst.cooked.join("B_SF.upk");
+        fs::write(&a, b"a").unwrap();
+        fs::write(&b, b"b").unwrap();
+        let mut j = Journal { in_setup: true, ..Default::default() };
         let snap = Journal::snapshot(&inst);
-        engine_write(&pkg, b"modded");
-        j.record(&inst, &snap, "swap");
-        assert!(!j.still_applied(&inst, "fp"), "nothing marked yet");
-        j.mark_applied("fp".into());
-        assert!(j.still_applied(&inst, "fp"));
-        assert!(!j.still_applied(&inst, "other setup"));
+        engine_write(&a, b"a2");
+        j.record(&inst, &snap, "one");
+        assert_eq!(j.last_touched, vec![key(&a)]);
+        let snap = Journal::snapshot(&inst);
+        engine_write(&b, b"b2");
+        j.record(&inst, &snap, "two");
+        assert_eq!(j.last_touched, vec![key(&b)]);
+        j.in_setup = false;
+        j.steps = Some(AppliedSteps { base: "x".into(), steps: vec![] });
+        assert!(j.current_steps(&inst, "x").is_some());
+        assert!(j.current_steps(&inst, "other build").is_none());
 
-        // The game (or anything else) rewrote the file.
+        // Putting one file back leaves the other change in place.
+        j.restore_files(&HashSet::from([key(&a)])).unwrap();
+        assert_eq!(fs::read(&a).unwrap(), b"a");
+        assert_eq!(fs::read(&b).unwrap(), b"b2");
+        assert!(j.current_steps(&inst, "x").is_some());
+
+        // Something rewrote a changed file: the steps no longer describe the folder.
         std::thread::sleep(std::time::Duration::from_millis(20));
-        fs::write(&pkg, b"modded but different").unwrap();
-        assert!(!j.still_applied(&inst, "fp"));
+        fs::write(&b, b"changed by someone else").unwrap();
+        assert!(j.current_steps(&inst, "x").is_none());
 
-        // Another recorded change also ends it.
-        j.mark_applied("fp".into());
+        // A change recorded outside a setup forgets the steps.
         j.record(&inst, &Journal::snapshot(&inst), "other");
-        assert!(!j.still_applied(&inst, "fp"));
-
-        // A restore ends it too, and puts the original back by moving it.
-        j.mark_applied("fp".into());
-        assert!(j.restore_all(&inst).is_clean());
-        assert!(!j.still_applied(&inst, "fp"));
-        assert_eq!(fs::read(&pkg).unwrap(), b"original");
+        assert!(j.steps.is_none());
     }
 
     #[test]

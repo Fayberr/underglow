@@ -410,19 +410,17 @@ fn prepare_online<P: FnMut(usize, usize, &str)>(
     Ok(out)
 }
 
-/// What a setup writes into the game folder, as one value: the setup itself, the game build it is written for, and the
-/// Underglow build writing it (a new version may write the same setup differently).
-fn setup_fingerprint(install: &Install, setup: &Setup) -> String {
+/// The game build and the Underglow build: a new version of either may write the same setup differently.
+fn setup_base(install: &Install) -> String {
     let app = std::env::current_exe().ok().and_then(|p| fs::metadata(p).ok()).map(|m| {
         let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
         (m.len(), at)
     });
-    let json = serde_json::to_string(setup).unwrap_or_default();
-    crate::util::sha256_bytes(format!("{}|{app:?}|{json}", install.build_fingerprint()).as_bytes())
+    format!("{}|{app:?}", install.build_fingerprint())
 }
 
-/// Puts the originals back and the whole setup in, unless the game folder already holds exactly this setup: then
-/// both steps would end where they started, and Play skips them.
+/// Brings the game folder to the setup, redoing only what changed since Underglow last wrote it. Returns false when
+/// originals could not be put back, so the game should not start.
 fn replay_setup<P: FnMut(usize, usize, &str)>(
     install: &Install,
     journal: &mut Journal,
@@ -431,43 +429,26 @@ fn replay_setup<P: FnMut(usize, usize, &str)>(
     progress: P,
     out: &mut PlayOutcome,
 ) -> bool {
-    let fingerprint = setup_fingerprint(install, setup);
-    if journal.still_applied(install, &fingerprint) {
-        crate::paths::log("setup unchanged and still in the game, nothing rewritten");
-        out.notes.push("Your setup was already in the game, so nothing had to be written.".into());
-        return true;
-    }
-    // Replay from originals so the game matches the setup exactly.
-    let r = journal.restore_all(install);
-    let _ = journal.save();
-    out.notes.extend(restore_note(&r));
-    let restored = r.failed.is_empty();
-    out.restore = Some(r);
-    if !restored {
-        return false;
-    }
-    apply_setup(install, journal, catalog, setup, progress, out);
-    if out.apply.as_ref().is_some_and(|a| a.failed() == 0) {
-        journal.mark_applied(fingerprint);
-        let _ = journal.save();
-    }
-    true
-}
-
-fn apply_setup<P: FnMut(usize, usize, &str)>(
-    install: &Install,
-    journal: &mut Journal,
-    catalog: &[CatalogItem],
-    setup: &Setup,
-    progress: P,
-    out: &mut PlayOutcome,
-) {
     crate::paths::drop_outdated_originals(&install.build_fingerprint());
-    let rep = apply_game_changes(install, journal, catalog, setup, progress);
+    let run = apply_game_changes(install, journal, catalog, setup, &setup_base(install), progress);
+    if let Some(r) = run.restore {
+        out.notes.extend(restore_note(&r));
+        let failed = !r.failed.is_empty();
+        out.restore = Some(r);
+        if failed {
+            return false;
+        }
+    }
+    let rep = run.report;
     if rep.failed() > 0 {
         out.notes.push(format!("{} change(s) could not be applied. Details are in the activity list.", rep.failed()));
     }
+    if rep.results.is_empty() && rep.kept > 0 {
+        out.notes.push("Your setup was already in the game, so nothing had to be written.".into());
+    }
+    crate::paths::log(&format!("setup: {} part(s) written, {} kept", rep.results.len(), rep.kept));
     out.apply = Some(rep);
+    true
 }
 
 pub fn play_online<P: FnMut(usize, usize, &str)>(
