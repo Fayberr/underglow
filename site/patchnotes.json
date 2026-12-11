@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.23",
+    "date": "2026-12-11",
+    "notes": "Items can now replace themselves. Pick the same item as the one you own to repaint it in place: it keeps its name and its place in your garage, only you see the new look.\n\nThis is for when you own one variant and want that same item in a different color or with more glow, without swapping in a different item or equipping something else in game. The \"Replace which item you own\" list now includes the item you are looking at."
+  },
+  {
     "version": "0.2.22",
     "date": "2026-12-11",
     "notes": "Rocket League closing is noticed within a second now. Updating Underglow, changing files or pressing Play right after closing the game no longer waits a few seconds for the app to catch up.\n\nThe originals are also put back about a second after the game closes instead of up to five seconds later."
