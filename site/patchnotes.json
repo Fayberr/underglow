@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.27",
+    "date": "2026-12-11",
+    "notes": "Changing the arena or the surroundings should no longer stop you from joining online matches.\n\nBefore, picking a different arena or surroundings replaced the whole map file, and Rocket League then refused to join matches on that map with a missing package error. Now Underglow keeps each map's own file and only changes the scenery and the pitch inside it, so the map's sound, scripts and collision stay as the game made them. Restore brings back the original files byte for byte.\n\nAlso fixes the see-through ball crashing the game when a match loads (0.2.26).\n\nChecked on copies of the real map files. Please tell us if a map fails to join with a problem."
+  },
+  {
     "version": "0.2.26",
     "date": "2026-12-11",
     "notes": "Fixed the see-through ball crashing on match load with \"Serial size mismatch\".\n\nThe new material parameter ended with its terminator written twice, four bytes too many, and copied the material's object flags, which a parameter expression does not carry. The game aborted while reading it and dumped to desktop. Both now match the game's own parameter expressions byte for byte, and a test keeps them there.\n\nIf you applied the see-through ball with 0.2.25, open the Ball page and press Update ball once so the file is rebuilt."
