@@ -26,6 +26,10 @@ export function ItemsPage() {
   const flags = useMemo(() => {
     const m = new Map<number, string>();
     for (const s of setup.swaps) {
+      if (s.ownedId === s.shownId) {
+        m.set(s.ownedId, "Painted");
+        continue;
+      }
       m.set(s.ownedId, "Replaced");
       m.set(s.shownId, "Shown");
     }
@@ -70,7 +74,7 @@ export function ItemsPage() {
       </section>
       <aside className="inspector" aria-label="Item details">
         {sel ? (
-          <SwapEditor key={sel.id} item={sel} candidates={items.filter((i) => i.slot === sel.slot && i.id !== sel.id)} />
+          <SwapEditor key={sel.id} item={sel} candidates={items.filter((i) => i.slot === sel.slot)} />
         ) : (
           <div className="section">
             <h2 className="title">Your swaps</h2>
@@ -136,7 +140,9 @@ function SwapEditor({ item, candidates }: { item: Item; candidates: Item[] }) {
       glow: paintable && glows && glow !== 1 ? glow : null,
     };
     updateSetup((s) => ({ ...s, swaps: [...s.swaps.filter((x) => x.ownedId !== owned.id && x.shownId !== item.id), op] }));
-    toast("ok", existing ? "Swap updated" : "Swap added", `${item.product} shows in place of ${owned.product} after ${playButtons}.`);
+    const same = owned.id === item.id;
+    toast("ok", same ? (existing ? "Look updated" : "Look added") : (existing ? "Swap updated" : "Swap added"),
+      same ? `${item.product} keeps its place in your garage, with the new look, after ${playButtons}.` : `${item.product} shows in place of ${owned.product} after ${playButtons}.`);
   }
 
   return (
@@ -152,7 +158,12 @@ function SwapEditor({ item, candidates }: { item: Item; candidates: Item[] }) {
           <span className="small num">ID {item.id}</span>
         </div>
         {!item.present && <Notice>This item's file is not in your game version, so it cannot be swapped in.</Notice>}
-        {replacedBy && (
+        {replacedBy && replacedBy.shownId === item.id && (
+          <Notice kind="info">
+            This is the item itself, so it keeps its name and place in your garage. Only you see the new look.
+          </Notice>
+        )}
+        {replacedBy && replacedBy.shownId !== item.id && (
           <Notice kind="info">
             You own this {slotNoun(item.slot)}. In game it currently shows {byId.get(replacedBy.shownId)?.product ?? "another item"}.
           </Notice>
@@ -184,6 +195,11 @@ function SwapEditor({ item, candidates }: { item: Item; candidates: Item[] }) {
             />
           )}
         </div>
+        {owned && owned.id === item.id && (
+          <Notice kind="info">
+            Same item. It stays exactly where it is in your garage, only the look changes for you.
+          </Notice>
+        )}
       </div>
 
       {paintable && editor && (
@@ -273,7 +289,7 @@ function SwapList({ swaps, byId, onSelect, onRemove }: { swaps: SwapOp[]; byId: 
               <button className="grow" style={{ background: "none", border: 0, padding: 0, textAlign: "left", cursor: "pointer" }} onClick={() => onSelect(s.shownId)}>
                 <b>{shown?.product ?? `Item ${s.shownId}`}</b>
                 <span className="small">
-                  on {owned?.product ?? `item ${s.ownedId}`}
+                  {owned && owned.id === s.shownId ? "same item" : `on ${owned?.product ?? `item ${s.ownedId}`}`}
                   {s.paint ? `, ${s.paint}` : ""}
                   {s.second ? `, ${s.second.paint} ${s.second.label.toLowerCase()}` : ""}
                 </span>

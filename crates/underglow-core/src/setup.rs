@@ -342,7 +342,11 @@ pub fn apply_swap(install: &Install, journal: &mut Journal, catalog: &[CatalogIt
         (Ok(o), Ok(s)) => (o.clone(), s.clone()),
         (Err(e), _) | (_, Err(e)) => return OpResult { label: "Item swap".into(), ok: false, message: e },
     };
-    let label = format!("{} as {}", shown.product, owned.product);
+    let label = if owned.id == shown.id {
+        format!("Painted {}", shown.product)
+    } else {
+        format!("{} as {}", shown.product, owned.product)
+    };
     // This entry point keeps a chosen color even when the owned item's paint is being ignored.
     let paint = op.paint_options();
     run_op(install, journal, &label, || {
