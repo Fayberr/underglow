@@ -253,6 +253,20 @@ async fn game_running() -> bool {
     game::process_running("RocketLeague.exe")
 }
 
+/// Closes Rocket League: a normal close request first, ending the process if it ignores it.
+#[tauri::command]
+async fn close_game() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        if hung_game::close_game() {
+            Ok(())
+        } else {
+            Err("Rocket League did not close. Close it from its own window or the task manager.".to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn find_installs(app: AppHandle) -> Result<Vec<Install>, String> {
     blocking(app, |_, _| Ok(game::discover())).await
@@ -1031,7 +1045,8 @@ pub fn run() {
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_game(handle));
-            std::thread::spawn(hung_game::watch);
+            let handle = app.handle().clone();
+            std::thread::spawn(move || hung_game::watch(handle));
             updates::front_after_update(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || match_stats::watch(handle));
@@ -1046,6 +1061,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_state,
             game_running,
+            close_game,
             find_installs,
             set_install,
             save_settings,

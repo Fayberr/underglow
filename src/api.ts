@@ -395,6 +395,7 @@ export function ug(kind: "icon" | "asset" | "lthumb" | "wthumb" | "acprev", key:
 export const api = {
   state: () => call<AppStateDto>("get_state"),
   gameRunning: () => call<boolean>("game_running"),
+  closeGame: () => call<void>("close_game"),
   updateCheck: () => call<UpdateFound | null>("update_check"),
   boostPreview: (look: BoostLook, amount: number) => call<ArrayBuffer>("boost_preview", { look, amount }),
   updateInstall: () => call<void>("update_install"),

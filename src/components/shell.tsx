@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Bookmark, Boxes, ChartColumn, Brush, CheckCircle2, CloudSun, Gauge, Image as ImageIcon, Layers, Map as MapIcon, Minus, Plug, RotateCcw, Settings, Square,
-  Volleyball, Volume2, X, XCircle, Info, LoaderCircle, Sparkles
+  Power, Volleyball, Volume2, X, XCircle, Info, LoaderCircle, Sparkles
 } from "lucide-react";
 import { api, EPIC_MUST_CLOSE, inTauri, listen, type PlayOutcome } from "../api";
 import { setupSummary, gameChangeCount, plural } from "../lib";
@@ -199,6 +199,19 @@ export function Dock() {
     await run("offline");
   }
 
+  const [closing, setClosing] = useState(false);
+  async function closeGame() {
+    setClosing(true);
+    try {
+      await api.closeGame();
+    } catch (e) {
+      toast("bad", "Rocket League did not close", (e as Error).message);
+    } finally {
+      setClosing(false);
+      void refresh();
+    }
+  }
+
   const disabled = !!busy || noInstall || running;
   const name = setup.name.trim() || (activePreset ? "Preset" : "Your setup");
   const pct = progress && progress.total ? (progress.done / progress.total) * 100 : null;
@@ -214,7 +227,19 @@ export function Dock() {
         </div>
       </div>
       <div className="dock-sep" />
-      <button
+      {running ? (
+        <button
+          className="btn close-game"
+          disabled={closing}
+          onClick={() => void closeGame()}
+          title="Closes Rocket League so you can change things again"
+        >
+          {closing ? <LoaderCircle size={15} className="spin" /> : <Power size={15} />}
+          {closing ? "Closing" : "Close Rocket League"}
+        </button>
+      ) : (
+        <>
+        <button
         className={`btn ghost ${working === "restore" ? "working" : ""}`}
         disabled={disabled || modified === 0}
         onClick={() => void run("restore")}
@@ -222,8 +247,8 @@ export function Dock() {
       >
         {working === "restore" ? <LoaderCircle size={15} className="spin" /> : <RotateCcw size={15} />}
         {working === "restore" ? "Restoring" : "Restore originals"}
-      </button>
-      <button
+        </button>
+        <button
         className={`btn offline ${working === "offline" ? "working" : ""}`}
         disabled={disabled}
         onClick={() => void playOffline()}
@@ -231,8 +256,8 @@ export function Dock() {
       >
         {working === "offline" && <LoaderCircle size={15} className="spin" />}
         {working === "offline" ? "Preparing" : "Play offline"}
-      </button>
-      <button
+        </button>
+        <button
         className={`btn primary ${working === "online" ? "working" : ""}`}
         disabled={disabled}
         onClick={() => void run("online")}
@@ -240,7 +265,9 @@ export function Dock() {
       >
         {working === "online" && <LoaderCircle size={15} className="spin" />}
         {working === "online" ? "Preparing" : "Play online"}
-      </button>
+        </button>
+        </>
+      )}
       {busy && (
         <div className={`progress ${pct == null ? "indeterminate" : ""}`}>
           <div style={{ width: `${pct ?? 30}%` }} />

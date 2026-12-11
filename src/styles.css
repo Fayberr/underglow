@@ -708,3 +708,6 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .discord-id .link { word-break: normal; }
 .discord-id .input[aria-invalid="true"] { border-color: rgba(255, 122, 122, 0.45); }
 .bad-text { color: var(--bad); }
+
+.btn.close-game { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.close-game:hover:not(:disabled) { filter: brightness(1.1); }

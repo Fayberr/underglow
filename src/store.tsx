@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, emptySetup, type AppStateDto, type EditorData, type Item, type Settings, type Setup, type UpdateFound } from "./api";
+import { api, emptySetup, listen, type AppStateDto, type EditorData, type Item, type Settings, type Setup, type UpdateFound } from "./api";
 
 export type Page = "items" | "decals" | "ball" | "boost" | "pictures" | "skies" | "sounds" | "maps" | "plugins" | "packs" | "presets" | "stats" | "misc" | "settings";
 
@@ -138,6 +138,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     };
     const t = setInterval(() => void look(), 1000);
+    // The backend watches every 200 ms and says so the moment the game starts or ends.
+    let offEvent: (() => void) | undefined;
+    void listen<boolean>("game-running", (running) => {
+      setSt((prev) => (prev && prev.gameRunning !== running ? { ...prev, gameRunning: running } : prev));
+    }).then((f) => (offEvent = f));
     // Coming back to the window: read right away instead of at the next tick.
     const wake = () => {
       if (document.hidden) return;
@@ -148,6 +153,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.addEventListener("focus", wake);
     return () => {
       clearInterval(t);
+      offEvent?.();
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("focus", wake);
     };

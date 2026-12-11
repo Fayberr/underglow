@@ -97,6 +97,8 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
       return r(state());
     case "game_running":
       return r(false);
+    case "close_game":
+      return r(null);
     case "update_check":
       return r(null);
     case "catalog":
