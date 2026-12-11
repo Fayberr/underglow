@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.18",
+    "date": "2026-12-11",
+    "notes": "New (experimental): surroundings and arena from two different maps, on the Maps page. For example Neo Tokyo around the Champions Field pitch.\nSurroundings can be any normal-size map. Arenas for now: Champions Field and its versions, Salty Shores, Forbidden Temple, Sovereign Heights, AquaDome, Neon Fields and Starbase ARC.\nA mix can leave stray pieces or fail to load. Try it in free play first; Restore originals undoes it."
+  },
+  {
     "version": "0.2.17",
     "date": "2026-12-11",
     "notes": "Custom skies: one sky for every map, looking the same everywhere.\nFixed: the sky was warped on Champions Field and showed twice on Farmstead and similar maps.\nThe Skies page has no arena picker any more. Setups with skies for single arenas use the one for every arena, or else the first.\nThe sky now goes into 75 map files, so pressing Play takes longer with a custom sky. Restore originals undoes it."
