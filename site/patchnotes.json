@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.29",
+    "date": "2026-12-11",
+    "notes": "Closing Rocket League is noticed almost at once. The app checks several times a second, and a game whose window is gone no longer lingers as \"running\".\nWhile the game runs, the bottom bar shows a red \"Close Rocket League\" button instead of Restore originals, Play offline and Play online."
+  },
+  {
     "version": "0.2.28",
     "date": "2026-12-11",
     "notes": "Items can now replace themselves. Pick the same item as the one you own to repaint it in place: it keeps its name and its place in your garage, only you see the new look.\n\nThis is for when you own one variant and want that same item in a different color or with more glow, without swapping in a different item or equipping something else in game. The \"Replace which item you own\" list now includes the item you are looking at."
