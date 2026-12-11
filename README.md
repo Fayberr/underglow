@@ -15,7 +15,6 @@ This is an early version. Most features have not been tested in game yet.
 - **Graphics presets.** Darker textures, more frames per second or a cleaner look, written to the game's own settings file and undone with one click.
 - **Match stats.** Live score with your team's boost, wins, losses, streak and goals for the session, a saved match history, a small overlay over the game, and your own sound when you score, save, demo, win or lose. All of it comes from the match data Rocket League itself shares on your PC; Underglow only reads it.
 - **Workshop maps.** Browse and download workshop maps, or add your own files. The chosen map loads in place of Underpass in free play.
-- **Surroundings and arena (experimental).** Play in the stadium and scenery of one map with the pitch, walls and goals of another. Any normal-size map can be either one.
 - **BakkesMod plugins.** Turn installed plugins on and off, uninstall them, install from a zip, or browse and install from BakkesPlugins.
 - **AlphaConsole packs.** Turn packs on and off, add packs from a zip, delete them.
 - **Presets.** Save whole setups, switch between them, and share them as a short code or as a `.ugpreset` file that also carries your images.

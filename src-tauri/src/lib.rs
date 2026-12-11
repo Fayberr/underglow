@@ -26,7 +26,6 @@ use underglow_core::launch::{self, OfflineOptions, OnlineOptions, PlayOutcome};
 use underglow_core::paths;
 use underglow_core::presets;
 use underglow_core::rl_swapper::icon_system::IconCacheManager;
-use underglow_core::rl_swapper::map_editor::list_arena_looks;
 use underglow_core::rl_swapper::mesh_3d::{load_car_body_mesh, DecalPaintFinish};
 use underglow_core::rl_swapper::studio_builders::{
     ball_preset_palette, generate_ball_in_colours, generate_builtin_ball_look_for_cooked, generate_procedural_sky, render_boost_meter_preview, BoostLook, HudStudioConfig, BUILTIN_BALL_LOOKS,
@@ -503,27 +502,6 @@ async fn ball_template(app: AppHandle) -> Result<String, String> {
     blocking(app, move |_, st| {
         let cooked = st.install().map(|i| i.cooked);
         assets::store_image(&generate_ball_template(cooked.as_deref()))
-    })
-    .await
-}
-
-#[derive(Serialize)]
-struct Arena {
-    file: String,
-    name: String,
-}
-
-/// Standard-size arenas in this install whose look can go onto all the others.
-#[tauri::command]
-async fn arena_looks(app: AppHandle) -> Result<Vec<Arena>, String> {
-    blocking(app, |_, st| {
-        Ok(st
-            .install()
-            .map(|i| list_arena_looks(&i.cooked))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(name, file)| Arena { file, name })
-            .collect())
     })
     .await
 }
@@ -1084,7 +1062,6 @@ pub fn run() {
             ball_palette,
             ball_color_image,
             ball_template,
-            arena_looks,
             sky_look_image,
             border_preview,
             sound_banks,

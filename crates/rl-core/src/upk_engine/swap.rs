@@ -668,18 +668,6 @@ pub fn extract_package_guid(raw: &[u8]) -> Option<[u8; 16]> {
     }
 }
 
-/// Writes the package GUID into the plaintext part of the header. A package copied over another file must take
-/// that file's GUID: the game compares it with the server's when joining a match and refuses on a mismatch.
-pub fn set_package_guid(raw: &mut [u8], guid: [u8; 16]) -> Result<(), String> {
-    let pfx = parse_upk_prefix(raw)?;
-    let goff = pfx.import_export_guids_offset_off + 16;
-    if goff + 16 > raw.len() {
-        return Err("No package GUID in the header".into());
-    }
-    raw[goff..goff + 16].copy_from_slice(&guid);
-    Ok(())
-}
-
 /// Surgically rewires donor UPK to target `ProductAsset` + root packages while optionally adopting `target_guid`.
 pub fn build_surgically_rewired_upk_with_guid(
     donor_data: &[u8],
@@ -1942,21 +1930,6 @@ pub fn launch_rocket_league(
 #[cfg(test)]
 mod health_tests {
     use super::*;
-
-    #[test]
-    fn a_copied_package_can_take_the_target_guid() {
-        // A minimal summary header: tag, versions, header size, empty folder, then the offset fields.
-        let mut raw = vec![0u8; 256];
-        raw[0..4].copy_from_slice(&PACKAGE_FILE_TAG.to_le_bytes());
-        raw[4..6].copy_from_slice(&868u16.to_le_bytes());
-        raw[6..8].copy_from_slice(&34u16.to_le_bytes());
-        raw[8..12].copy_from_slice(&256i32.to_le_bytes());
-        raw[24..28].copy_from_slice(&200i32.to_le_bytes()); // name table offset
-        let guid = [0xA1u8; 16];
-        set_package_guid(&mut raw, guid).unwrap();
-        assert_eq!(extract_package_guid(&raw), Some(guid));
-        assert_eq!(&raw[64..80], &guid);
-    }
 
     #[test]
     fn inspect_cooked_health_detects_upk_bnk_bin_and_splash_backups() {

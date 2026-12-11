@@ -4,8 +4,8 @@
 use crate::icon_system::extract_texture_from_upk;
 use crate::upk_engine::{
     aes_ctr_crypt, aes_ecb_decrypt, aes_ecb_encrypt, bak_path_for, clear_rl_texture_cache,
-    decrypt_upk_header, extract_package_guid, get_appdata_dir, parse_chunk_table, write_game_file,
-    parse_upk_prefix, restore_single_package, set_package_guid,
+    decrypt_upk_header, get_appdata_dir, parse_chunk_table, write_game_file,
+    parse_upk_prefix, restore_single_package,
 };
 use image::{imageops::FilterType, DynamicImage, Rgba, RgbaImage};
 use rayon::prelude::*;
@@ -281,13 +281,7 @@ pub fn swap_standard_map(
             let Ok((_, t_key, _)) = decrypt_upk_header(key_src, &t_raw, &t_pfx) else {
                 return 0;
             };
-            if let Ok(mut rekeyed) = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key) {
-                // The copy must answer to the target's package identity, or online play refuses the map.
-                if let Some(g) = extract_package_guid(&t_raw) {
-                    if set_package_guid(&mut rekeyed, g).is_err() {
-                        return 0;
-                    }
-                }
+            if let Ok(rekeyed) = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key) {
                 if write_game_file(&t_path, &rekeyed).is_ok() {
                     return 1;
                 }
@@ -315,118 +309,4 @@ pub fn reset_all_standard_maps(cooked_dir: &Path) -> usize {
         .sum();
     clear_rl_texture_cache();
     count
-}
-
-// ── Underglow: one arena's look on every default-size arena ─────────────────
-
-/// Default-size arenas a look can go onto: same field and walls, so nothing about play changes. Labs 4v4 fields are
-/// bigger than the rest even though the table counts them as default size, so they stay as they are.
-/// `Wasteland_Art_*` and `Woods_Forest_P` are pieces other maps load, not maps of their own: overwriting them would load
-/// a second arena into those maps.
-fn takes_arena_look(spec: &StandardMapSpec) -> bool {
-    let low = spec.upk_name.to_ascii_lowercase();
-    spec.is_default_size && !low.starts_with("labs_") && !low.starts_with("wasteland_art_") && low != "woods_forest_p.upk"
-}
-
-/// Only the start of a package, up to the end of its header: enough to find its key, without reading the whole file.
-fn read_upk_head(path: &Path) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    let mut f = fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut head = vec![0u8; 64 * 1024];
-    let n = f.read(&mut head).map_err(|e| e.to_string())?;
-    head.truncate(n);
-    let want = parse_upk_prefix(&head)?.total_header_size + 64;
-    if want > head.len() {
-        let mut rest = Vec::new();
-        f.take((want - head.len()) as u64).read_to_end(&mut rest).map_err(|e| e.to_string())?;
-        head.extend(rest);
-    }
-    Ok(head)
-}
-
-/// The maps `apply_arena_look_everywhere` writes over for this donor, by their file names in the folder.
-pub fn arena_look_targets(cooked_dir: &Path, donor: &str) -> Vec<String> {
-    let files = cooked_files_by_lower_name(cooked_dir);
-    STANDARD_SOCCAR_MAPS
-        .iter()
-        .filter(|m| takes_arena_look(m) && !m.upk_name.eq_ignore_ascii_case(donor))
-        .filter_map(|m| files.get(&m.upk_name.to_ascii_lowercase()).cloned())
-        .collect()
-}
-
-/// Real file names in the cooked folder by lower-case name (the table's spelling differs from the files'; Windows does
-/// not care, other systems do).
-fn cooked_files_by_lower_name(cooked_dir: &Path) -> std::collections::HashMap<String, String> {
-    fs::read_dir(cooked_dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| n.to_ascii_lowercase().ends_with(".upk"))
-                .map(|n| (n.to_ascii_lowercase(), n))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Arenas in this game folder whose look can go onto every other one, as (display name, file name).
-pub fn list_arena_looks(cooked_dir: &Path) -> Vec<(String, String)> {
-    let files = cooked_files_by_lower_name(cooked_dir);
-    let mut v: Vec<(String, String)> = STANDARD_SOCCAR_MAPS
-        .iter()
-        // Not maps of their own: pieces another map loads.
-        .filter(|m| takes_arena_look(m))
-        .filter_map(|m| files.get(&m.upk_name.to_ascii_lowercase()).map(|f| (m.display_name.to_string(), f.clone())))
-        .collect();
-    v.sort();
-    v
-}
-
-/// Copies `donor` over every other default-size arena in the folder, each re-keyed to the file it replaces. The donor
-/// is read as it is now, so a sky already put into it comes along; everything else starts from its pristine backup.
-/// Returns how many arenas changed and what went wrong with the others.
-pub fn apply_arena_look_everywhere(cooked_dir: &Path, donor: &str) -> Result<(usize, Vec<String>), String> {
-    crate::upk_engine::ensure_rl_closed_for_write(cooked_dir)?;
-    let files = cooked_files_by_lower_name(cooked_dir);
-    let donor_low = donor.to_ascii_lowercase();
-    if !STANDARD_SOCCAR_MAPS.iter().any(|m| takes_arena_look(m) && m.upk_name.eq_ignore_ascii_case(donor)) {
-        return Err(format!("{donor} is not a standard-size arena"));
-    }
-    let donor_file = files.get(&donor_low).ok_or_else(|| format!("{donor} is not in your game folder"))?;
-    let donor_path = cooked_dir.join(donor_file);
-    let donor_raw = fs::read(&donor_path).map_err(|e| e.to_string())?;
-    let donor_pfx = parse_upk_prefix(&donor_raw)?;
-    let (_, donor_key, _) = decrypt_upk_header(&donor_path, &donor_raw, &donor_pfx)?;
-
-    let targets: Vec<&String> = STANDARD_SOCCAR_MAPS
-        .iter()
-        .filter(|m| takes_arena_look(m))
-        .map(|m| m.upk_name.to_ascii_lowercase())
-        .filter(|low| *low != donor_low)
-        .filter_map(|low| files.get(&low))
-        .collect();
-    let results: Vec<Result<(), String>> = targets
-        .par_iter()
-        .map(|t_name| {
-            let t_path = cooked_dir.join(t_name);
-            let t_bak = bak_path_for(&t_path);
-            let key_src = if t_bak.is_file() { t_bak } else { t_path.clone() };
-            let t_raw = read_upk_head(&key_src).map_err(|e| format!("{t_name}: {e}"))?;
-            let t_pfx = parse_upk_prefix(&t_raw).map_err(|e| format!("{t_name}: {e}"))?;
-            let (_, t_key, _) = decrypt_upk_header(&key_src, &t_raw, &t_pfx).map_err(|e| format!("{t_name}: {e}"))?;
-            let t_guid = extract_package_guid(&t_raw);
-            let mut out = rekey_encrypted_upk_buffer(&donor_raw, &donor_key, &t_key).map_err(|e| format!("{t_name}: {e}"))?;
-            // The copy must answer to the target's package identity, or online play refuses the map.
-            if let Some(g) = t_guid {
-                set_package_guid(&mut out, g).map_err(|e| format!("{t_name}: {e}"))?;
-            }
-            write_game_file(&t_path, out).map_err(|e| format!("{t_name}: {e}"))
-        })
-        .collect();
-    clear_rl_texture_cache();
-    let done = results.iter().filter(|r| r.is_ok()).count();
-    let failed: Vec<String> = results.into_iter().filter_map(Result::err).collect();
-    if done == 0 {
-        return Err(failed.into_iter().next().unwrap_or_else(|| "No other standard-size arena found in your game folder".into()));
-    }
-    Ok((done, failed))
 }

@@ -524,17 +524,14 @@ fn sky_texture_serial(upk: &UnpackedUpk, added_names: &mut Vec<String>, pixels: 
 }
 
 /// Puts `sky_img` over every map. Returns how many files took it and what went wrong with the others.
-/// `skip` names files that are about to be overwritten anyway (the maps an arena look replaces).
 pub fn inject_sky_everywhere(
     cooked_dir: &Path,
     sky_img: &RgbaImage,
     brightness_scale: f32,
     hide_clouds: bool,
-    skip: &[String],
 ) -> Result<(usize, Vec<String>), String> {
     ensure_rl_closed_for_write(cooked_dir)?;
-    let files: Vec<String> =
-        list_sky_files(cooked_dir).into_iter().filter(|f| !skip.iter().any(|s| s.eq_ignore_ascii_case(f))).collect();
+    let files = list_sky_files(cooked_dir);
     if files.is_empty() {
         return Err("No map with a sky was found in your game folder".into());
     }

@@ -84,19 +84,8 @@ export interface SoundBank {
   group: "announcer" | "crowd";
 }
 
-export interface Arena {
-  file: string;
-  name: string;
-}
-
 export interface MapOp {
   libraryId: string;
-  name: string;
-}
-
-/** A map picked for its surroundings (arenaLook) or for the arena you play in (cage). */
-export interface ArenaLookOp {
-  file: string;
   name: string;
 }
 
@@ -130,10 +119,6 @@ export interface Setup {
   loading: LoadingOp | null;
   sounds: SoundOp[];
   map: MapOp | null;
-  /** Missing when unused. */
-  arenaLook?: ArenaLookOp | null;
-  /** Missing when unused. */
-  cage?: ArenaLookOp | null;
   plugins: string[] | null;
   acPacks: string[] | null;
   /** Older setups do not have it. */
@@ -428,7 +413,6 @@ export const api = {
   ballLookImage: (name: string) => call<string>("ball_look_image", { name }),
   decalTemplate: (car: string) => call<string>("decal_template", { car }),
   ballTemplate: () => call<string>("ball_template"),
-  arenaLooks: () => call<Arena[]>("arena_looks"),
   skyLookImage: (name: string) => call<string>("sky_look_image", { name }),
   borderPreview: (itemId: number, image: string) => call<ArrayBuffer>("border_preview", { itemId, image }),
   soundBanks: () => call<SoundBank[]>("sound_banks"),

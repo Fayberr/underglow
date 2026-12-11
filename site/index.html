@@ -255,86 +255,37 @@
         <!-- patchnotes:start -->
         <ol class="patchnotes">
           <li>
-            <div class="pn-head"><h3>0.2.27</h3><time datetime="2026-12-11">11 December 2026</time></div>
+            <div class="pn-head"><h3>0.2.23</h3><time datetime="2026-12-11">11 December 2026</time></div>
             <div class="pn-body">
-              <p>Changing the arena or the surroundings should no longer stop you from joining online matches.</p>
-              <p>Before, picking a different arena or surroundings replaced the whole map file, and Rocket League then refused to join matches on that map with a missing package error. Now Underglow keeps each map's own file and only changes the scenery and the pitch inside it, so the map's sound, scripts and collision stay as the game made them. Restore brings back the original files byte for byte.</p>
-              <p>Also fixes the see-through ball crashing the game when a match loads (0.2.26).</p>
-              <p>Checked on copies of the real map files. Please tell us if a map fails to join with a problem.</p>
+              <p>Items can now replace themselves. Pick the same item as the one you own to repaint it in place: it keeps its name and its place in your garage, only you see the new look.</p>
+              <p>This is for when you own one variant and want that same item in a different color or with more glow, without swapping in a different item or equipping something else in game. The "Replace which item you own" list now includes the item you are looking at.</p>
             </div>
           </li>
           <li>
-            <div class="pn-head"><h3>0.2.26</h3><time datetime="2026-12-11">11 December 2026</time></div>
+            <div class="pn-head"><h3>0.2.22</h3><time datetime="2026-12-11">11 December 2026</time></div>
             <div class="pn-body">
-              <p>Fixed the see-through ball crashing on match load with "Serial size mismatch".</p>
-              <p>The new material parameter ended with its terminator written twice, four bytes too many, and copied the material's object flags, which a parameter expression does not carry. The game aborted while reading it and dumped to desktop. Both now match the game's own parameter expressions byte for byte, and a test keeps them there.</p>
-              <p>If you applied the see-through ball with 0.2.25, open the Ball page and press Update ball once so the file is rebuilt.</p>
+              <p>Rocket League closing is noticed within a second now. Updating Underglow, changing files or pressing Play right after closing the game no longer waits a few seconds for the app to catch up.</p>
+              <p>The originals are also put back about a second after the game closes instead of up to five seconds later.</p>
             </div>
           </li>
           <li>
-            <div class="pn-head"><h3>0.2.25</h3><time datetime="2026-12-11">11 December 2026</time></div>
+            <div class="pn-head"><h3>0.2.21</h3><time datetime="2026-12-11">11 December 2026</time></div>
             <div class="pn-body">
-              <p>New on the Ball page: "See through the ball". The ball turns into a light shell, so a car behind it stays visible while dribbling or defending, and a picture of your own can sit on top of it.</p>
-              <p>The ball's own material is made translucent with a constant, low opacity, and both sides are drawn so the shell keeps its round look. Panels, seams and rotation stay readable, which a picture with holes could not do. The mesh, the collision and the ball's archetype are untouched, so bounces behave exactly as before. It is a normal toggle, works online like the other ball changes, and reaches Hoops, Snow Day and the other modes together with the "Use in every mode" setting.</p>
+              <p>Play is much faster after you change your setup: only the parts you changed are written again.</p>
             </div>
           </li>
           <li>
-            <div class="pn-head"><h3>0.2.24</h3><time datetime="2026-12-11">11 December 2026</time></div>
+            <div class="pn-head"><h3>0.2.20</h3><time datetime="2026-12-11">11 December 2026</time></div>
             <div class="pn-body">
-              <p>Fixed the version mismatch when joining a match with an arena or surroundings change, for example "Package 'FF_Dusk_P' version mismatch".</p>
-              <p>The arena look and the arena carrier copied the other map's package identity along with its files. The game checks that identity with the server when joining and refuses the match when it differs. Copies now keep the identity of the map they replace. Sky and demolition changes already kept it, which is why those worked online.</p>
-              <p>Nothing is turned off. Every feature still works online as before.</p>
+              <p>Much faster Play and Restore originals. Originals are now moved aside instead of copied, and files are no longer read through again to check them.</p>
+              <p>Pressing Play with an unchanged setup now starts the game right away: nothing is rewritten when your setup is already in the game.</p>
+              <p>Restore originals now takes about a second instead of half a minute.</p>
             </div>
           </li>
         </ol>
         <details class="pn-older">
-          <summary>Older versions (25)</summary>
+          <summary>Older versions (19)</summary>
           <ol class="patchnotes">
-            <li>
-              <div class="pn-head"><h3>0.2.23</h3><time datetime="2026-12-11">11 December 2026</time></div>
-              <div class="pn-body">
-                <p>Items can now replace themselves. Pick the same item as the one you own to repaint it in place: it keeps its name and its place in your garage, only you see the new look.</p>
-                <p>This is for when you own one variant and want that same item in a different color or with more glow, without swapping in a different item or equipping something else in game. The "Replace which item you own" list now includes the item you are looking at.</p>
-              </div>
-            </li>
-            <li>
-              <div class="pn-head"><h3>0.2.22</h3><time datetime="2026-12-11">11 December 2026</time></div>
-              <div class="pn-body">
-                <p>Rocket League closing is noticed within a second now. Updating Underglow, changing files or pressing Play right after closing the game no longer waits a few seconds for the app to catch up.</p>
-                <p>The originals are also put back about a second after the game closes instead of up to five seconds later.</p>
-              </div>
-            </li>
-            <li>
-              <div class="pn-head"><h3>0.2.21</h3><time datetime="2026-12-11">11 December 2026</time></div>
-              <div class="pn-body">
-                <p>Play is much faster after you change your setup: only the parts you changed are written again. With a custom sky, surroundings and arena all on, a change now took 3 to 5 seconds in our test instead of about 30.</p>
-                <p>The sky is no longer written into maps the chosen surroundings replace anyway.</p>
-                <p>Fixed: choosing surroundings no longer adds a second arena to Drift Woods (Night) and Wasteland.</p>
-              </div>
-            </li>
-            <li>
-              <div class="pn-head"><h3>0.2.20</h3><time datetime="2026-12-11">11 December 2026</time></div>
-              <div class="pn-body">
-                <p>Much faster Play and Restore originals. Originals are now moved aside instead of copied, and files are no longer read through again to check them.</p>
-                <p>Pressing Play with an unchanged setup now starts the game right away: nothing is rewritten when your setup is already in the game.</p>
-                <p>Restore originals now takes about a second instead of half a minute.</p>
-              </div>
-            </li>
-            <li>
-              <div class="pn-head"><h3>0.2.19</h3><time datetime="2026-12-11">11 December 2026</time></div>
-              <div class="pn-body">
-                <p>Surroundings and arena: every normal-size map can now be either one. For example the Neo Tokyo arena inside Champions Field.</p>
-                <p>Still experimental: a mix can leave stray pieces or fail to load. Try it in free play first; Restore originals undoes it.</p>
-              </div>
-            </li>
-            <li>
-              <div class="pn-head"><h3>0.2.18</h3><time datetime="2026-12-11">11 December 2026</time></div>
-              <div class="pn-body">
-                <p>New (experimental): surroundings and arena from two different maps, on the Maps page. For example Neo Tokyo around the Champions Field pitch.</p>
-                <p>Surroundings can be any normal-size map. Arenas for now: Champions Field and its versions, Salty Shores, Forbidden Temple, Sovereign Heights, AquaDome, Neon Fields and Starbase ARC.</p>
-                <p>A mix can leave stray pieces or fail to load. Try it in free play first; Restore originals undoes it.</p>
-              </div>
-            </li>
             <li>
               <div class="pn-head"><h3>0.2.17</h3><time datetime="2026-12-11">11 December 2026</time></div>
               <div class="pn-body">
@@ -348,7 +299,6 @@
               <div class="pn-head"><h3>0.2.16</h3><time datetime="2026-12-11">11 December 2026</time></div>
               <div class="pn-body">
                 <p>Custom skies: no more split straight overhead on Mannfield, DFH Stadium, Urban Central, Utopia, Beckwith Park and other arenas with the same dome.</p>
-                <p>New on the Maps page: Arena look. Pick an arena and every standard-size arena looks like it, sky included.</p>
                 <p>Keep my changes when playing online is now on for new installs. Your own choice stays as it is.</p>
               </div>
             </li>

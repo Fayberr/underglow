@@ -18,7 +18,7 @@ use crate::upk_engine::{
     parse_property_stream_with_extra, parse_upk_prefix, read_f32_le, read_i32_le,
     rebuild_upk_full_to_vec, rebuild_upk_selective_chunks_to_vec,
     rebuild_upk_with_mod_resized_added_and_names_to_vec, restore_single_package,
-    set_package_guid, unpack_upk_from_disk, vault_backup_path, verify_written_upk, write_f32_le, write_i32_le,
+    unpack_upk_from_disk, vault_backup_path, verify_written_upk, write_f32_le, write_i32_le,
     AddedExportSpec, AddedImportSpec, CatalogItem, UnpackedUpk,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
@@ -38,7 +38,6 @@ mod flags_loading;
 mod ball_presets;
 mod audio;
 mod effects;
-mod cage;
 
 pub use decal_project::*;
 pub use hud::*;
@@ -47,7 +46,6 @@ pub use flags_loading::*;
 pub use ball_presets::*;
 pub use audio::*;
 pub use effects::*;
-pub use cage::*;
 
 #[cfg(test)]
 mod splash_tests {

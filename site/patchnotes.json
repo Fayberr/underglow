@@ -1,25 +1,5 @@
 [
   {
-    "version": "0.2.27",
-    "date": "2026-12-11",
-    "notes": "Changing the arena or the surroundings should no longer stop you from joining online matches.\n\nBefore, picking a different arena or surroundings replaced the whole map file, and Rocket League then refused to join matches on that map with a missing package error. Now Underglow keeps each map's own file and only changes the scenery and the pitch inside it, so the map's sound, scripts and collision stay as the game made them. Restore brings back the original files byte for byte.\n\nAlso fixes the see-through ball crashing the game when a match loads (0.2.26).\n\nChecked on copies of the real map files. Please tell us if a map fails to join with a problem."
-  },
-  {
-    "version": "0.2.26",
-    "date": "2026-12-11",
-    "notes": "Fixed the see-through ball crashing on match load with \"Serial size mismatch\".\n\nThe new material parameter ended with its terminator written twice, four bytes too many, and copied the material's object flags, which a parameter expression does not carry. The game aborted while reading it and dumped to desktop. Both now match the game's own parameter expressions byte for byte, and a test keeps them there.\n\nIf you applied the see-through ball with 0.2.25, open the Ball page and press Update ball once so the file is rebuilt."
-  },
-  {
-    "version": "0.2.25",
-    "date": "2026-12-11",
-    "notes": "New on the Ball page: \"See through the ball\". The ball turns into a light shell, so a car behind it stays visible while dribbling or defending, and a picture of your own can sit on top of it.\n\nThe ball's own material is made translucent with a constant, low opacity, and both sides are drawn so the shell keeps its round look. Panels, seams and rotation stay readable, which a picture with holes could not do. The mesh, the collision and the ball's archetype are untouched, so bounces behave exactly as before. It is a normal toggle, works online like the other ball changes, and reaches Hoops, Snow Day and the other modes together with the \"Use in every mode\" setting."
-  },
-  {
-    "version": "0.2.24",
-    "date": "2026-12-11",
-    "notes": "Fixed the version mismatch when joining a match with an arena or surroundings change, for example \"Package 'FF_Dusk_P' version mismatch\".\n\nThe arena look and the arena carrier copied the other map's package identity along with its files. The game checks that identity with the server when joining and refuses the match when it differs. Copies now keep the identity of the map they replace. Sky and demolition changes already kept it, which is why those worked online.\n\nNothing is turned off. Every feature still works online as before."
-  },
-  {
     "version": "0.2.23",
     "date": "2026-12-11",
     "notes": "Items can now replace themselves. Pick the same item as the one you own to repaint it in place: it keeps its name and its place in your garage, only you see the new look.\n\nThis is for when you own one variant and want that same item in a different color or with more glow, without swapping in a different item or equipping something else in game. The \"Replace which item you own\" list now includes the item you are looking at."
@@ -32,22 +12,12 @@
   {
     "version": "0.2.21",
     "date": "2026-12-11",
-    "notes": "Play is much faster after you change your setup: only the parts you changed are written again. With a custom sky, surroundings and arena all on, a change now took 3 to 5 seconds in our test instead of about 30.\nThe sky is no longer written into maps the chosen surroundings replace anyway.\nFixed: choosing surroundings no longer adds a second arena to Drift Woods (Night) and Wasteland."
+    "notes": "Play is much faster after you change your setup: only the parts you changed are written again."
   },
   {
     "version": "0.2.20",
     "date": "2026-12-11",
     "notes": "Much faster Play and Restore originals. Originals are now moved aside instead of copied, and files are no longer read through again to check them.\nPressing Play with an unchanged setup now starts the game right away: nothing is rewritten when your setup is already in the game.\nRestore originals now takes about a second instead of half a minute."
-  },
-  {
-    "version": "0.2.19",
-    "date": "2026-12-11",
-    "notes": "Surroundings and arena: every normal-size map can now be either one. For example the Neo Tokyo arena inside Champions Field.\nStill experimental: a mix can leave stray pieces or fail to load. Try it in free play first; Restore originals undoes it."
-  },
-  {
-    "version": "0.2.18",
-    "date": "2026-12-11",
-    "notes": "New (experimental): surroundings and arena from two different maps, on the Maps page. For example Neo Tokyo around the Champions Field pitch.\nSurroundings can be any normal-size map. Arenas for now: Champions Field and its versions, Salty Shores, Forbidden Temple, Sovereign Heights, AquaDome, Neon Fields and Starbase ARC.\nA mix can leave stray pieces or fail to load. Try it in free play first; Restore originals undoes it."
   },
   {
     "version": "0.2.17",
@@ -57,7 +27,7 @@
   {
     "version": "0.2.16",
     "date": "2026-12-11",
-    "notes": "Custom skies: no more split straight overhead on Mannfield, DFH Stadium, Urban Central, Utopia, Beckwith Park and other arenas with the same dome.\nNew on the Maps page: Arena look. Pick an arena and every standard-size arena looks like it, sky included.\nKeep my changes when playing online is now on for new installs. Your own choice stays as it is."
+    "notes": "Custom skies: no more split straight overhead on Mannfield, DFH Stadium, Urban Central, Utopia, Beckwith Park and other arenas with the same dome.\nKeep my changes when playing online is now on for new installs. Your own choice stays as it is."
   },
   {
     "version": "0.2.15",
