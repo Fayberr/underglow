@@ -428,7 +428,6 @@ export const api = {
   decalTemplate: (car: string) => call<string>("decal_template", { car }),
   ballTemplate: () => call<string>("ball_template"),
   arenaLooks: () => call<Arena[]>("arena_looks"),
-  cages: () => call<Arena[]>("cage_list"),
   skyLookImage: (name: string) => call<string>("sky_look_image", { name }),
   borderPreview: (itemId: number, image: string) => call<ArrayBuffer>("border_preview", { itemId, image }),
   soundBanks: () => call<SoundBank[]>("sound_banks"),

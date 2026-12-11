@@ -341,7 +341,8 @@ pub fn list_arena_looks(cooked_dir: &Path) -> Vec<(String, String)> {
     let files = cooked_files_by_lower_name(cooked_dir);
     let mut v: Vec<(String, String)> = STANDARD_SOCCAR_MAPS
         .iter()
-        .filter(|m| takes_arena_look(m))
+        // Not maps of their own: pieces another map loads.
+        .filter(|m| takes_arena_look(m) && !m.upk_name.starts_with("Wasteland_Art_") && !m.upk_name.eq_ignore_ascii_case("Woods_Forest_P.upk"))
         .filter_map(|m| files.get(&m.upk_name.to_ascii_lowercase()).map(|f| (m.display_name.to_string(), f.clone())))
         .collect();
     v.sort();

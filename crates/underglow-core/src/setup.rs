@@ -17,7 +17,7 @@ use rl_swapper::map_editor::{apply_arena_look_everywhere, list_arena_looks};
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
-    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect, put_cage_into_maps,
+    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect, put_arena_into_maps,
     HudStudioConfig, RL_FLAG_ASPECT,
 };
 use rl_swapper::upk_engine::{
@@ -155,7 +155,7 @@ pub struct MapOp {
 
 /// A map picked on the Maps page. As `arena_look`: its surroundings (stadium and scenery, with its own arena unless
 /// `cage` says otherwise) on every standard-size map; `file` is its main file. As `cage`: the arena you play in (pitch,
-/// walls, goals); `file` is the cage's own file without `.upk`.
+/// walls, goals); `file` is that map's main file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArenaLookOp {
@@ -460,20 +460,34 @@ pub fn apply_arena_look(install: &Install, journal: &mut Journal, op: &ArenaLook
     })
 }
 
+/// Setups from 0.2.18 name an arena by its own file (`CS_Field`); the map's main file is what counts now.
+fn arena_source(file: &str) -> String {
+    if file.eq_ignore_ascii_case("Mall_Field") {
+        return "Mall_Day_P.upk".into();
+    }
+    match file.to_ascii_lowercase().strip_suffix("_field") {
+        Some(map) => format!("{map}_p.upk"),
+        None => file.into(),
+    }
+}
+
 /// Puts the chosen arena into the chosen surroundings, or into every standard-size map when none are chosen.
 pub fn apply_cage(install: &Install, journal: &mut Journal, op: &ArenaLookOp, surroundings: Option<&ArenaLookOp>) -> OpResult {
     let label = format!("Arena from {}", op.name);
     run_op(install, journal, &label, || {
         // Only file names found in the game folder reach the engine, never other text from a preset.
-        let maps: Vec<String> = list_arena_looks(&install.cooked)
-            .into_iter()
-            .map(|(_, file)| file)
-            .filter(|file| surroundings.is_none_or(|s| s.file.eq_ignore_ascii_case(file)))
-            .collect();
+        let all: Vec<String> = list_arena_looks(&install.cooked).into_iter().map(|(_, file)| file).collect();
+        let wanted = arena_source(&op.file);
+        let source = all
+            .iter()
+            .find(|file| file.eq_ignore_ascii_case(&wanted))
+            .ok_or_else(|| format!("The {} arena is not in your game folder", op.name))?;
+        let maps: Vec<String> =
+            all.iter().filter(|file| surroundings.is_none_or(|s| s.file.eq_ignore_ascii_case(file))).cloned().collect();
         if maps.is_empty() {
             return Err("The chosen surroundings are not in your game folder".into());
         }
-        let (done, failed) = put_cage_into_maps(&install.cooked, &op.file, &maps)?;
+        let (done, failed) = put_arena_into_maps(&install.cooked, source, &maps)?;
         for f in &failed {
             crate::paths::log(&format!("arena skipped: {f}"));
         }
@@ -654,8 +668,11 @@ mod tests {
         assert_eq!(s.game_change_count(), 1);
         let back: Setup = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.arena_look, s.arena_look);
-        s.cage = Some(ArenaLookOp { file: "CS_Field".into(), name: "Champions Field".into() });
+        s.cage = Some(ArenaLookOp { file: "NeoTokyo_Standard_P.upk".into(), name: "Neo Tokyo".into() });
         assert_eq!(s.game_change_count(), 2);
+        assert!(arena_source("CS_Day_Field").eq_ignore_ascii_case("CS_Day_P.upk"));
+        assert_eq!(arena_source("Mall_Field"), "Mall_Day_P.upk");
+        assert_eq!(arena_source("Park_P.upk"), "Park_P.upk");
         let old: Setup = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
         assert!(old.arena_look.is_none() && old.cage.is_none());
     }
