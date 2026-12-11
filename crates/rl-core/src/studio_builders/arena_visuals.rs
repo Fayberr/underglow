@@ -522,6 +522,7 @@ impl VisualEdit<'_> {
             override_class: None,
             override_outer: Some(level_ref),
             clear_archetype: true,
+            override_flags: None,
             serial_bytes: actor_data,
         });
 
@@ -562,6 +563,7 @@ impl VisualEdit<'_> {
             override_class: None,
             override_outer: Some(actor),
             clear_archetype: true,
+            override_flags: None,
             serial_bytes: data,
         });
         actor
