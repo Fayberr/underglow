@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.16",
+    "date": "2026-12-11",
+    "notes": "Custom skies: no more split straight overhead on Mannfield, DFH Stadium, Urban Central, Utopia, Beckwith Park and other arenas with the same dome.\nNew on the Maps page: Arena look. Pick an arena and every standard-size arena looks like it, sky included.\nKeep my changes when playing online is now on for new installs. Your own choice stays as it is."
+  },
+  {
     "version": "0.2.15",
     "date": "2026-12-06",
     "notes": "Boost meter: the full boost color is always yours.\n\nThe \"Team color at full boost\" switch is gone. The Boost page now has a plain \"Full boost\" color next to Fill start, Fill end, Ring and Background. Setups saved before use their Fill end color for it.\n\nFixed: in the preview the number was dimmed by the background disc and the shadow. It is now drawn above them, like in the game."
