@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.22",
+    "date": "2026-12-11",
+    "notes": "Rocket League closing is noticed within a second now. Updating Underglow, changing files or pressing Play right after closing the game no longer waits a few seconds for the app to catch up.\n\nThe originals are also put back about a second after the game closes instead of up to five seconds later."
+  },
+  {
     "version": "0.2.21",
     "date": "2026-12-11",
     "notes": "Play is much faster after you change your setup: only the parts you changed are written again. With a custom sky, surroundings and arena all on, a change now took 3 to 5 seconds in our test instead of about 30.\nThe sky is no longer written into maps the chosen surroundings replace anyway.\nFixed: choosing surroundings no longer adds a second arena to Drift Woods (Night) and Wasteland."
