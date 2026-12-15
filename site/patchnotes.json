@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.30",
+    "date": "2026-12-15",
+    "notes": "Rocket League Season 25 (update 2.80) is covered. The item list now has the 105 new items, including Benny Izzy, the Team Falcons banner and the Season 25 Rocket Pass items, so you can pick them and swap them like any other item.\nSix items whose names were wrong or missing now show their real names, for example Honor Clash and En Garde."
+  },
+  {
     "version": "0.2.29",
     "date": "2026-12-11",
     "notes": "Closing Rocket League is noticed almost at once. The app checks several times a second, and a game whose window is gone no longer lingers as \"running\".\nWhile the game runs, the bottom bar shows a red \"Close Rocket League\" button instead of Restore originals, Play offline and Play online."
