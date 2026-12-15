@@ -308,6 +308,26 @@ mod tests {
         assert!(lookup_package_key(Path::new("Labs_Underpass_P.udk")).is_some());
     }
 
+    /// Season 25 (Rocket League v2.80, 2026-12-14) added item IDs 90052..=90156. Each one must be in the
+    /// embedded catalog and its package must resolve a key, or Underglow cannot swap it.
+    #[test]
+    fn embedded_catalog_has_season_25_items_with_keys() {
+        let root: serde_json::Value = serde_json::from_str(EMBEDDED_ITEMS_JSON).expect("items.json parses");
+        let items = root["Items"].as_array().expect("Items array");
+        for id in 90052u64..=90156 {
+            let item = items
+                .iter()
+                .find(|it| it["ID"].as_u64() == Some(id))
+                .unwrap_or_else(|| panic!("Season 25 item {id} missing from the catalog"));
+            let pkg = item["AssetPackage"].as_str().expect("AssetPackage");
+            assert!(
+                lookup_package_key(Path::new(pkg)).is_some(),
+                "no key for Season 25 item {id} ({pkg})"
+            );
+        }
+        assert!(items.iter().any(|it| it["Product"].as_str() == Some("Benny Izzy")));
+    }
+
     #[test]
     fn parse_aes256_key_line_supports_base64_hex_and_comments() {
         let b64 = BASE64.encode(DEFAULT_KEY);
