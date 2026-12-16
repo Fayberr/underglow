@@ -83,22 +83,92 @@ pub fn set_epic_noeac_in_ini(ini: &str, on: bool) -> String {
     out
 }
 
+// ── Epic launcher v2 (since 2026-12): per-game settings are JSON ────────────
+
+/// Rocket League's id in the new Epic launcher: namespace, item and app name.
+const EPIC_APP_ID: &str = "9773aa1aa54f4f7b80e44bef04986cea:530145df28a24424923f5828cc9031a1:Sugar";
+
+/// The new Epic launcher keeps its per-game settings in `games.<app id>`, with `additionalCommandsEnabled` and
+/// `additionalCommands` in place of the old launcher's ini line. None when this PC has no new launcher data.
+pub fn epic_v2_settings_file() -> Option<PathBuf> {
+    let local = std::env::var("LOCALAPPDATA").ok()?;
+    let dir = PathBuf::from(local).join("com.epicgames.eglv2");
+    dir.is_dir().then(|| dir.join("settings").join("game-settings.json"))
+}
+
+/// The extra launch arguments the new launcher passes to Rocket League, when it is told to pass any.
+pub fn epic_v2_args_in_json(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let game = v.get("games")?.get(EPIC_APP_ID)?;
+    game.get("additionalCommandsEnabled")?.as_bool()?.then(|| game.get("additionalCommands").and_then(|a| a.as_str()).unwrap_or("").to_string())
+}
+
+/// Returns the new launcher's settings with `-noeac` added to or removed from Rocket League's extra arguments.
+/// Everything else in the file (other games, other keys, other arguments) stays; the text is returned untouched
+/// when there is nothing to change. A missing or empty file starts from the shape the launcher writes itself.
+pub fn set_epic_noeac_in_json(json: &str, on: bool) -> Result<String, String> {
+    use serde_json::{json, Map, Value};
+    let mut root: Value = if json.trim().is_empty() {
+        if !on {
+            return Ok(json.to_string());
+        }
+        json!({"games": {}, "addons": {}, "cloudSaves": {}, "pendingShortcuts": {}, "rememberedLaunchChoices": {}, "quixelBridgeOptOutsCleared": true})
+    } else {
+        serde_json::from_str(json).map_err(|e| format!("The Epic launcher's game settings could not be read: {e}"))?
+    };
+    let before = root.clone();
+    let obj = root.as_object_mut().ok_or("The Epic launcher's game settings have an unexpected shape.")?;
+    let games = obj.entry("games").or_insert_with(|| Value::Object(Map::new()));
+    let games = games.as_object_mut().ok_or("The Epic launcher's game settings have an unexpected shape.")?;
+    let old_args = games.get(EPIC_APP_ID).and_then(|g| g.get("additionalCommands")).and_then(Value::as_str).unwrap_or("").to_string();
+    let mut args: Vec<&str> = old_args.split_whitespace().filter(|a| !a.eq_ignore_ascii_case("-noeac")).collect();
+    if on {
+        args.push("-noeac");
+        let game = games.entry(EPIC_APP_ID).or_insert_with(|| Value::Object(Map::new()));
+        let game = game.as_object_mut().ok_or("The Epic launcher's game settings have an unexpected shape.")?;
+        game.insert("additionalCommandsEnabled".into(), Value::Bool(true));
+        game.insert("additionalCommands".into(), Value::String(args.join(" ")));
+    } else if let Some(game) = games.get_mut(EPIC_APP_ID).and_then(Value::as_object_mut) {
+        if args.is_empty() {
+            // Nothing of ours left: take our two keys out again, and the entry with them when it holds nothing else.
+            game.remove("additionalCommandsEnabled");
+            game.remove("additionalCommands");
+        } else {
+            game.insert("additionalCommands".into(), Value::String(args.join(" ")));
+        }
+        if game.is_empty() {
+            games.remove(EPIC_APP_ID);
+        }
+    }
+    if root == before {
+        return Ok(json.to_string());
+    }
+    let mut out = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
+    out.push('\n');
+    Ok(out)
+}
+
 pub fn epic_running() -> bool {
     process_running(EPIC_EXE)
 }
 
 pub fn epic_noeac_set() -> bool {
-    epic_settings_files()
+    let old = epic_settings_files()
         .iter()
         .filter_map(|p| fs::read_to_string(p).ok())
-        .any(|t| epic_args_in_ini(&t).map_or(false, |a| has_noeac(&a)))
+        .any(|t| epic_args_in_ini(&t).map_or(false, |a| has_noeac(&a)));
+    let new = epic_v2_settings_file()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .map_or(false, |t| epic_v2_args_in_json(&t).map_or(false, |a| has_noeac(&a)));
+    old || new
 }
 
 /// Switches `-noeac` for Epic launches. The launcher rewrites this file when it exits, so it
 /// must be closed first. Returns Ok(false) when nothing needed to change.
 pub fn set_epic_noeac(on: bool) -> Result<bool, String> {
     let files = epic_settings_files();
-    if files.is_empty() {
+    let v2 = epic_v2_settings_file();
+    if files.is_empty() && v2.is_none() {
         if on {
             return Err("Epic Games Launcher settings were not found. Start the Epic launcher once, close it, then try again.".into());
         }
@@ -109,6 +179,18 @@ pub fn set_epic_noeac(on: bool) -> Result<bool, String> {
         let text = fs::read_to_string(&f).map_err(|e| e.to_string())?;
         let next = set_epic_noeac_in_ini(&text, on);
         if next.trim_end() != text.trim_end() {
+            if epic_running() {
+                return Err(EPIC_MUST_CLOSE.into());
+            }
+            crate::util::write_atomic(&f, next.as_bytes())?;
+            changed = true;
+        }
+    }
+    if let Some(f) = v2 {
+        // A new launcher that has not saved any per-game setting yet has no file: that reads as empty.
+        let text = fs::read_to_string(&f).unwrap_or_default();
+        let next = set_epic_noeac_in_json(&text, on)?;
+        if next != text {
             if epic_running() {
                 return Err(EPIC_MUST_CLOSE.into());
             }
@@ -588,5 +670,70 @@ mod tests {
         assert_eq!(launch_uri(Platform::Steam, false), Some("steam://rungameid/252950"));
         assert!(launch_uri(Platform::Epic, true).unwrap().contains("Sugar"));
         assert_eq!(launch_uri(Platform::Other, false), None);
+    }
+
+    const V2: &str = r#"{
+  "games": {
+    "other:game:Id": { "autoUpdate": false },
+    "9773aa1aa54f4f7b80e44bef04986cea:530145df28a24424923f5828cc9031a1:Sugar": { "priorityDownload": true }
+  },
+  "addons": {},
+  "quixelBridgeOptOutsCleared": true
+}"#;
+
+    #[test]
+    fn epic_v2_noeac_is_added_and_taken_out_again_without_touching_the_rest() {
+        let on = set_epic_noeac_in_json(V2, true).unwrap();
+        assert!(has_noeac(&epic_v2_args_in_json(&on).unwrap()));
+        let v: serde_json::Value = serde_json::from_str(&on).unwrap();
+        assert_eq!(v["games"]["other:game:Id"]["autoUpdate"], false);
+        assert_eq!(v["games"][EPIC_APP_ID]["priorityDownload"], true);
+        assert_eq!(v["quixelBridgeOptOutsCleared"], true);
+        // Adding twice changes nothing, and the text is then returned as it came.
+        assert_eq!(set_epic_noeac_in_json(&on, true).unwrap(), on);
+        let off = set_epic_noeac_in_json(&on, false).unwrap();
+        assert_eq!(epic_v2_args_in_json(&off), None);
+        let v: serde_json::Value = serde_json::from_str(&off).unwrap();
+        assert_eq!(v["games"][EPIC_APP_ID]["priorityDownload"], true, "the player's own entry keeps its other keys");
+        assert!(v["games"][EPIC_APP_ID].get("additionalCommands").is_none());
+    }
+
+    #[test]
+    fn epic_v2_keeps_the_players_other_arguments_and_removes_an_empty_entry() {
+        let with_other = r#"{"games":{"9773aa1aa54f4f7b80e44bef04986cea:530145df28a24424923f5828cc9031a1:Sugar":{"additionalCommandsEnabled":true,"additionalCommands":"-high -NOEAC"}}}"#;
+        assert!(has_noeac(&epic_v2_args_in_json(with_other).unwrap()));
+        let off = set_epic_noeac_in_json(with_other, false).unwrap();
+        assert_eq!(epic_v2_args_in_json(&off).unwrap(), "-high");
+        // Our own entry, holding nothing else, goes away completely.
+        let ours = set_epic_noeac_in_json(r#"{"games":{}}"#, true).unwrap();
+        let gone = set_epic_noeac_in_json(&ours, false).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&gone).unwrap();
+        assert!(v["games"].as_object().unwrap().is_empty());
+    }
+
+    #[test]
+    fn epic_v2_missing_file_starts_from_the_launchers_own_shape_and_off_leaves_it_missing() {
+        assert_eq!(set_epic_noeac_in_json("", false).unwrap(), "");
+        assert_eq!(set_epic_noeac_in_json("  \n", false).unwrap(), "  \n");
+        let made = set_epic_noeac_in_json("", true).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&made).unwrap();
+        assert!(v["addons"].is_object() && v["cloudSaves"].is_object() && v["rememberedLaunchChoices"].is_object());
+        assert!(has_noeac(&epic_v2_args_in_json(&made).unwrap()));
+    }
+
+    #[test]
+    fn epic_v2_arguments_only_count_while_the_launcher_is_told_to_pass_them() {
+        let disabled = r#"{"games":{"9773aa1aa54f4f7b80e44bef04986cea:530145df28a24424923f5828cc9031a1:Sugar":{"additionalCommandsEnabled":false,"additionalCommands":"-noeac"}}}"#;
+        assert_eq!(epic_v2_args_in_json(disabled), None);
+        // Turning it on flips the switch as well as the text.
+        assert!(has_noeac(&epic_v2_args_in_json(&set_epic_noeac_in_json(disabled, true).unwrap()).unwrap()));
+        assert_eq!(epic_v2_args_in_json("not json"), None);
+    }
+
+    #[test]
+    fn epic_v2_unreadable_settings_are_left_alone() {
+        assert!(set_epic_noeac_in_json("{ broken", true).is_err());
+        assert!(set_epic_noeac_in_json("[1,2]", true).is_err());
+        assert!(set_epic_noeac_in_json(r#"{"games": 5}"#, true).is_err());
     }
 }
