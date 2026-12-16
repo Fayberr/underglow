@@ -4,6 +4,7 @@
 //! The game exposes boost and car speed for the player's own team only, which is how the
 //! player's team is told apart.
 
+use crate::ranks;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -75,6 +76,11 @@ pub struct Player {
     /// Known for the player's own team only.
     pub boost: Option<u8>,
     pub me: bool,
+    /// The game's account string for the player ("Epic|…|0"), kept to look the player up.
+    #[serde(skip)]
+    pub primary_id: String,
+    /// Peak 2v2 rating for the Peak tag. Filled in by the app only while the setting is on.
+    pub peak: Option<ranks::PeakView>,
     #[serde(skip)]
     shortcut: i64,
 }
@@ -408,6 +414,8 @@ fn update(m: &mut Match, data: &Value) {
                 demos: num(p, "Demos"),
                 boost: p.get("Boost").and_then(Value::as_u64).map(|b| b.min(100) as u8),
                 me: false,
+                primary_id: text(p, "PrimaryId"),
+                peak: None,
                 shortcut,
             })
         })
@@ -611,6 +619,19 @@ mod tests {
                 "bHasTarget": true, "Target": {"Shortcut": 1, "TeamNum": 1}
             }
         })
+    }
+
+    #[test]
+    fn players_keep_the_account_string_the_game_sends() {
+        let mut data = state(false, 0, 0, 0);
+        data["Players"][0]["PrimaryId"] = json!("Epic|0123abcd|0");
+        let mut t = Tracker::default();
+        t.handle("UpdateState", &data, 1);
+        let live = t.live().unwrap();
+        assert_eq!(live.players[0].primary_id, "Epic|0123abcd|0");
+        // The feed of an older game has none; the player then simply cannot be looked up.
+        assert_eq!(live.players[1].primary_id, "");
+        assert!(live.players.iter().all(|p| p.peak.is_none()));
     }
 
     #[test]

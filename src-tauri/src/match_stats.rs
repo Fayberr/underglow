@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use underglow_core::game;
 use underglow_core::stats::{self, Cue, Feed, Framer, Live, Record, Session, Tracker};
-use underglow_core::{paths, sounds, util};
+use underglow_core::{paths, ranks, sounds, util};
 
 pub const OVERLAY: &str = "overlay";
 
@@ -23,6 +23,8 @@ pub struct Hub {
     connected: AtomicBool,
     session_start: Mutex<u64>,
     history: Mutex<Vec<Record>>,
+    /// Peak ratings of the players on screen, filled by `watch_peaks`.
+    peaks: Mutex<ranks::Peaks>,
 }
 
 fn history_file() -> PathBuf {
@@ -60,11 +62,35 @@ impl Hub {
         (self.connected.load(Ordering::Relaxed), live, self.session())
     }
 
+    /// Adds the Peak tag of every player when the setting is on, and tells `watch_peaks` who to look up (nobody
+    /// when it is off or no match is on screen).
+    fn with_peaks(&self, mut live: Option<Live>, on: bool) -> Option<Live> {
+        let Ok(mut peaks) = self.peaks.lock() else { return live };
+        let Some(live) = live.as_mut().filter(|_| on) else {
+            peaks.want(Vec::new());
+            return live;
+        };
+        let profiles: Vec<Option<ranks::Profile>> = live.players.iter().map(|p| ranks::profile_of(&p.primary_id, &p.name)).collect();
+        // The player's own peak is the one they know, so everybody else is looked up first.
+        let mut order: Vec<(bool, &ranks::Profile)> = live.players.iter().zip(&profiles).filter_map(|(p, f)| Some((p.me, f.as_ref()?))).collect();
+        order.sort_by_key(|(me, _)| *me);
+        peaks.want(order.into_iter().map(|(_, f)| f.clone()).collect());
+        for (player, profile) in live.players.iter_mut().zip(&profiles) {
+            // Bots and players of unknown platforms have no page, which reads the same as an unknown player.
+            player.peak = Some(match profile {
+                Some(f) => peaks.view(f),
+                None => ranks::PeakView { status: ranks::PeakStatus::Missing, mmr: None },
+            });
+        }
+        Some(live.clone())
+    }
+
     pub(crate) fn feed(&self, app: &AppHandle) -> Snapshot {
         let settings = app.state::<AppState>().settings();
+        let live = self.tracker.lock().ok().and_then(|t| t.live());
         Snapshot {
             connected: self.connected.load(Ordering::Relaxed),
-            live: self.tracker.lock().ok().and_then(|t| t.live()),
+            live: self.with_peaks(live, settings.peak_mmr && settings.match_stats),
             session: self.session(),
             show_session: settings.overlay,
             show_pad: settings.input_overlay,
@@ -168,6 +194,32 @@ fn read_until_closed(app: &AppHandle, mut stream: TcpStream) {
             last_sent = Instant::now();
             publish(app);
         }
+    }
+}
+
+// ── Peak ratings ────────────────────────────────────────────────────────────
+
+/// Runs for the whole app life. While the Peak setting is on it reads one player's page at a time, with the pause
+/// rlstats.net asks for between pages, and shows each answer as soon as it is in.
+pub fn watch_peaks(app: AppHandle) {
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let settings = app.state::<AppState>().settings();
+        if !(settings.peak_mmr && settings.match_stats) {
+            continue;
+        }
+        let hub = app.state::<Hub>();
+        let Some(profile) = hub.peaks.lock().ok().and_then(|p| p.next_due(util::now_secs())) else { continue };
+        let result = ranks::fetch_doubles_peak(&profile);
+        if let Err(e) = &result {
+            // No name in the log: it holds what Underglow did, not who was in the match.
+            paths::log(&format!("peak MMR lookup failed ({}): {e}", profile.platform));
+        }
+        if let Ok(mut peaks) = hub.peaks.lock() {
+            peaks.store(&profile, result, util::now_secs());
+        }
+        publish(&app);
+        std::thread::sleep(ranks::CRAWL_DELAY);
     }
 }
 

@@ -133,6 +133,7 @@ export interface Settings {
   checkUpdates: boolean;
   restoreAfterGame: boolean;
   matchStats: boolean;
+  peakMmr: boolean;
   overlay: boolean;
   inputOverlay: boolean;
   discordStatus: boolean;
@@ -160,6 +161,14 @@ export interface MatchPlayer {
   /** Known for your own team only. */
   boost: number | null;
   me: boolean;
+  /** Highest 2v2 rating of the player. Null while the Peak setting is off. */
+  peak: Peak | null;
+}
+
+/** "loading": waiting its turn; "missing": the site has no 2v2 rating for the player; "failed": no answer yet. */
+export interface Peak {
+  status: "loading" | "found" | "missing" | "failed";
+  mmr: number | null;
 }
 
 export interface LiveMatch {

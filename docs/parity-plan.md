@@ -34,7 +34,7 @@ Only the documented local feed (https://www.rocketleague.com/developer/stats-api
 | Fastest goal speed | Built (session and history) |
 | Controller input in the overlay | Built: drawn as an Xbox or PlayStation controller (automatic, or chosen). Reads XInput, so PlayStation controllers need Steam Input or DS4Windows; keyboards are not read |
 | Discord status | Built (Rich Presence). Uses Underglow's own Discord application, with its title, picture and a website button; shows menus, free play, training or the match mode the whole time the game runs. The player only switches it on, on the Stats page |
-| Ranks and MMR | Not built: the game's feed has no rank, and the sites that have one do not allow apps to read them without their permission |
+| Peak MMR tag | Built (0.2.31, off by default, setting "Show peak MMR" on the Stats page). The game's feed has no rank, so each player's highest 2v2 rating is read from their public rlstats.net profile (highest Doubles value on its chart, so the highest rating that site has seen). One page at a time, 5 s apart as its robots.txt asks, answers kept for hours, only while the setting is on; the names of the players in the match are sent to rlstats.net. Hover the Peak tag for the number, click to copy it. Other sites (tracker.gg) stay out: they do not allow apps to read them without permission |
 
 ## Phase 3: checked, not built
 

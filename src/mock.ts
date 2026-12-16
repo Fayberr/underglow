@@ -1,5 +1,5 @@
 // Stand-in data for design previews in a normal browser. Never used inside the app.
-import type { AppStateDto, Item, Setup } from "./api";
+import type { AppStateDto, Item, Peak, Settings, Setup } from "./api";
 
 const names: Record<string, string[]> = {
   Body: ["Octane", "Fennec", "Dominus", "Breakout", "Backfire", "Takumi", "Merc", "Venom", "Batmobile", "Endo", "Nimbus", "Werewolf"],
@@ -67,6 +67,9 @@ let setup: Setup = {
   acPacks: null,
 };
 
+// Kept between calls so the toggles in a browser preview really switch things on and off.
+let mockSettings: Settings = { keepSwapsOnline: true, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, checkUpdates: true, restoreAfterGame: false, matchStats: true, peakMmr: false, overlay: true, inputOverlay: true, discordStatus: false, discordAppId: "", overlayCorner: "top-right", padLayout: "auto", cueSounds: { myGoal: "a1" } };
+
 const state = (): AppStateDto => ({
   version: "0.1.0",
   dataDir: "C:\\Users\\you\\AppData\\Local\\Underglow",
@@ -77,7 +80,7 @@ const state = (): AppStateDto => ({
     exe: "",
   },
   setup,
-  settings: { keepSwapsOnline: true, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, checkUpdates: true, restoreAfterGame: false, matchStats: true, overlay: true, inputOverlay: true, discordStatus: false, discordAppId: "", overlayCorner: "top-right", padLayout: "auto", cueSounds: { myGoal: "a1" } },
+  settings: mockSettings,
   activePreset: null,
   gameRunning: false,
   epicRunning: false,
@@ -115,6 +118,9 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
         ],
         supportsGlow: true,
       } as T;
+    case "save_settings":
+      mockSettings = args?.settings as Settings;
+      return r(undefined);
     case "stats_info":
     case "stats_snapshot":
       return r(mockStats());
@@ -211,8 +217,16 @@ export function mockImage(kind: string, key: string): string {
 }
 
 function mockStats() {
+  // With the Peak setting on, every player carries a tag. One of each answer, so the preview shows them all.
+  const peaks: Record<string, Peak> = {
+    You: { status: "found", mmr: 1549 },
+    Teammate: { status: "found", mmr: 1312 },
+    "Opponent one": { status: "found", mmr: 1688 },
+    "Opponent two": { status: "missing", mmr: null },
+  };
   const p = (name: string, team: 0 | 1, goals: number, saves: number, boost: number | null, me = false) => ({
     name, team, score: goals * 100 + saves * 50 + 40, goals, assists: 0, saves, shots: goals + 1, demos: 0, boost, me,
+    peak: mockSettings.peakMmr ? peaks[name] ?? null : null,
   });
   const rec = (h: number, outcome: "win" | "loss" | "unfinished", us: number, them: number, goals: number, arena: string) => ({
     endedAt: Math.floor(Date.now() / 1000) - h * 600, arena, playlist: 11, outcome, overtime: h === 3, scoreUs: us, scoreThem: them,

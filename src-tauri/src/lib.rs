@@ -60,6 +60,9 @@ pub struct Settings {
     pub restore_after_game: bool,
     /// Read the game's own match feed for the Stats page, overlay and moment sounds.
     pub match_stats: bool,
+    /// Peak tag (highest 2v2 rating) on every player of the live match. Off by default: it looks each player up on
+    /// rlstats.net, so their names leave the PC.
+    pub peak_mmr: bool,
     /// Small always-on-top box with the session while a match runs.
     pub overlay: bool,
     /// Controller sticks, triggers and buttons in the overlay.
@@ -86,6 +89,7 @@ impl Default for Settings {
             check_updates: true,
             restore_after_game: false,
             match_stats: true,
+            peak_mmr: false,
             overlay: false,
             input_overlay: false,
             discord_status: false,
@@ -1050,6 +1054,8 @@ pub fn run() {
             updates::front_after_update(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || match_stats::watch(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || match_stats::watch_peaks(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || pad::watch(handle));
             let handle = app.handle().clone();

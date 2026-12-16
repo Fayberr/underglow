@@ -13,6 +13,7 @@ pub mod launch;
 pub mod overlay;
 pub mod paths;
 pub mod presets;
+pub mod ranks;
 pub mod setup;
 pub mod discord;
 pub mod sounds;

@@ -1,4 +1,5 @@
-import type { LiveMatch, MatchPlayer, Session } from "../api";
+import { useEffect, useRef, useState } from "react";
+import type { LiveMatch, MatchPlayer, Peak, Session } from "../api";
 import { plural } from "../lib";
 
 export function clock(seconds: number, overtime: boolean) {
@@ -68,12 +69,78 @@ export function Scoreboard({ live }: { live: LiveMatch }) {
   );
 }
 
+/** Puts text on the clipboard. The page needs a user gesture for the first way, the second works without one. */
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+    document.body.appendChild(box);
+    box.select();
+    const ok = document.execCommand("copy");
+    box.remove();
+    if (!ok) throw new Error("copy failed");
+  }
+}
+
+/** The "Peak" tag of a player (setting "Show peak MMR"). Hover shows the highest 2v2 rating, a click copies the number. */
+export function PeakTag({ peak, name }: { peak: Peak; name: string }) {
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const timer = useRef<number>(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const mmr = peak.status === "found" ? peak.mmr : null;
+
+  async function copy() {
+    if (mmr == null) return;
+    let result: "yes" | "no" = "yes";
+    try {
+      await copyText(String(mmr));
+    } catch {
+      result = "no";
+    }
+    setCopied(result);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(null), 1600);
+  }
+
+  const label = mmr != null ? `${name || "Player"}: 2v2 peak ${mmr}. Click to copy.` : `${name || "Player"}: 2v2 peak not available yet`;
+  return (
+    <button type="button" className={`peak ${peak.status}${copied ? " copied" : ""}`} aria-label={label} aria-disabled={mmr == null} onClick={() => void copy()}>
+      Peak
+      <span className="peak-tip glass" role="tooltip">
+        <span className="peak-kind">2v2 peak</span>
+        {mmr != null ? (
+          <>
+            <b className="num">{mmr.toLocaleString("en-US")}</b>
+            <span className="peak-hint">{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Click to copy"}</span>
+          </>
+        ) : peak.status === "loading" ? (
+          <span className="peak-hint">Looking it up</span>
+        ) : peak.status === "missing" ? (
+          <>
+            <b className="peak-none">No rating</b>
+            <span className="peak-hint">Nothing found for this player</span>
+          </>
+        ) : (
+          <>
+            <b className="peak-none">No answer</b>
+            <span className="peak-hint">Trying again soon</span>
+          </>
+        )}
+      </span>
+    </button>
+  );
+}
+
 function PlayerRow({ p }: { p: MatchPlayer }) {
   return (
     <div className={`score-row ${p.me ? "me" : ""}`}>
       <span className="grow name">
-        {p.name || "Player"}
+        <span className="nm">{p.name || "Player"}</span>
         {p.me && <em>you</em>}
+        {p.peak && <PeakTag peak={p.peak} name={p.name} />}
         {p.boost != null && (
           <span className="boost" title={`${p.boost} boost`}>
             <i style={{ width: `${p.boost}%` }} />

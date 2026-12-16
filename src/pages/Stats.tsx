@@ -53,6 +53,8 @@ export function StatsPage() {
       toast("bad", "Could not save the setting", (e as Error).message);
     }
     await refresh();
+    // The Peak tags come with the next match update; a switch from the page should show at once.
+    if (patch.peakMmr !== undefined) load();
   }
 
   async function enableFeed() {
@@ -152,6 +154,16 @@ export function StatsPage() {
               Your Rocket League has match data switched off. <button className="link" onClick={() => void enableFeed()}>Switch it on</button>, then start the game.
             </Notice>
           )}
+        </div>
+        <div className="section">
+          <h2 className="title">Player ratings</h2>
+          <Toggle
+            checked={s.peakMmr}
+            disabled={!s.matchStats}
+            onChange={(v) => void save({ peakMmr: v })}
+            title="Show peak MMR"
+            detail="Adds a Peak tag to every player in your match. Hover it to see their highest 2v2 rating, click it to copy the number. To find it, Underglow looks each player up on rlstats.net, so the names in your match are sent there."
+          />
         </div>
         <p className="small" style={{ margin: 0 }}>
           The overlay, your Discord status and sounds for moments are under{" "}
