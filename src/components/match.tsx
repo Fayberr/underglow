@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { LiveMatch, MatchPlayer, Peak, Session } from "../api";
+import { Crown } from "lucide-react";
+import type { LiveMatch, MatchPlayer, Peak, PeakMode, Session } from "../api";
 import { plural } from "../lib";
 
 export function clock(seconds: number, overtime: boolean) {
@@ -28,7 +29,7 @@ export function streakText(streak: number) {
 }
 
 /** Live score and players. Boost is only known for your own team, so the bar only shows there. */
-export function Scoreboard({ live }: { live: LiveMatch }) {
+export function Scoreboard({ live, peakMain }: { live: LiveMatch; peakMain: PeakMode }) {
   const sides = [0, 1] as const;
   const order = live.myTeam === 1 ? [1, 0] : [0, 1];
   return (
@@ -60,7 +61,7 @@ export function Scoreboard({ live }: { live: LiveMatch }) {
               .filter((p) => p.team === sides[t])
               .sort((a, b) => b.score - a.score)
               .map((p, i) => (
-                <PlayerRow key={`${p.name}-${i}`} p={p} />
+                <PlayerRow key={`${p.name}-${i}`} p={p} peakMain={peakMain} />
               ))}
           </div>
         ))}
@@ -85,12 +86,25 @@ async function copyText(text: string) {
   }
 }
 
-/** The "Peak" tag of a player (setting "Show peak MMR"). Hover shows the highest 2v2 rating, a click copies the number. */
-export function PeakTag({ peak, name }: { peak: Peak; name: string }) {
+export const PEAK_MODES: { id: PeakMode; label: string }[] = [
+  { id: "duel", label: "1v1" },
+  { id: "doubles", label: "2v2" },
+  { id: "standard", label: "3v3" },
+];
+
+const rating = (n: number | null) => (n != null ? n.toLocaleString("en-US") : "None");
+
+/**
+ * The "Peak" tag of a player (setting "Show peak MMR"). Hover shows their highest 1v1, 2v2 and 3v3 rating, a click
+ * copies the one of the main mode. The player with the highest main-mode peak of the match wears a crown.
+ */
+export function PeakTag({ peak, name, main }: { peak: Peak; name: string; main: PeakMode }) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const [above, setAbove] = useState(false);
   const timer = useRef<number>(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  const mmr = peak.status === "found" ? peak.mmr : null;
+  const mode = PEAK_MODES.find((m) => m.id === main) ?? PEAK_MODES[1];
+  const mmr = peak.status === "found" ? peak[mode.id] : null;
 
   async function copy() {
     if (mmr == null) return;
@@ -105,16 +119,49 @@ export function PeakTag({ peak, name }: { peak: Peak; name: string }) {
     timer.current = window.setTimeout(() => setCopied(null), 1600);
   }
 
-  const label = mmr != null ? `${name || "Player"}: 2v2 peak ${mmr}. Click to copy.` : `${name || "Player"}: 2v2 peak not available yet`;
+  // The panel opens below the tag; the page scrolls inside a box that would cut it off, so it flips up when there is no room.
+  function place(el: HTMLElement) {
+    const box = el.closest(".scroll")?.getBoundingClientRect();
+    const at = el.getBoundingClientRect();
+    if (box) setAbove(box.bottom - at.bottom < 190 && at.top - box.top > box.bottom - at.bottom);
+  }
+
+  const who = name || "Player";
+  const label =
+    peak.status === "found"
+      ? `${who}: peak ${PEAK_MODES.map((m) => `${m.label} ${rating(peak[m.id])}`).join(", ")}.${peak.crown ? ` Highest ${mode.label} in this match.` : ""}${mmr != null ? ` Click to copy ${mode.label}.` : ""}`
+      : `${who}: peak not available`;
   return (
-    <button type="button" className={`peak ${peak.status}${copied ? " copied" : ""}`} aria-label={label} aria-disabled={mmr == null} onClick={() => void copy()}>
+    <button type="button" className={`peak ${peak.status}${peak.crown ? " crown" : ""}${copied ? " copied" : ""}${above ? " above" : ""}`}
+      aria-label={label}
+      aria-disabled={mmr == null}
+      onClick={() => void copy()}
+      onMouseEnter={(e) => place(e.currentTarget)}
+      onFocus={(e) => place(e.currentTarget)}
+    >
+      {peak.crown && <Crown size={11} strokeWidth={2.4} aria-hidden />}
       Peak
       <span className="peak-tip glass" role="tooltip">
-        <span className="peak-kind">2v2 peak</span>
-        {mmr != null ? (
+        <span className="peak-kind">Peak MMR</span>
+        {peak.status === "found" ? (
           <>
-            <b className="num">{mmr.toLocaleString("en-US")}</b>
-            <span className="peak-hint">{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Click to copy"}</span>
+            {peak.crown && (
+              <span className="peak-crown">
+                <Crown size={12} strokeWidth={2.4} aria-hidden />
+                Highest {mode.label} in this match
+              </span>
+            )}
+            <span className="peak-rows">
+              {PEAK_MODES.map((m) => (
+                <span key={m.id} className={`peak-row${m.id === mode.id ? " chosen" : ""}`}>
+                  <span>{m.label}</span>
+                  <b className="num">{peak[m.id] != null ? rating(peak[m.id]) : "–"}</b>
+                </span>
+              ))}
+            </span>
+            <span className="peak-hint">
+              {mmr == null ? `No ${mode.label} rating to copy` : copied === "yes" ? `Copied ${mode.label}` : copied === "no" ? "Could not copy" : `Click to copy ${mode.label}`}
+            </span>
           </>
         ) : peak.status === "loading" ? (
           <span className="peak-hint">Looking it up</span>
@@ -134,13 +181,13 @@ export function PeakTag({ peak, name }: { peak: Peak; name: string }) {
   );
 }
 
-function PlayerRow({ p }: { p: MatchPlayer }) {
+function PlayerRow({ p, peakMain }: { p: MatchPlayer; peakMain: PeakMode }) {
   return (
     <div className={`score-row ${p.me ? "me" : ""}`}>
       <span className="grow name">
         <span className="nm">{p.name || "Player"}</span>
         {p.me && <em>you</em>}
-        {p.peak && <PeakTag peak={p.peak} name={p.name} />}
+        {p.peak && <PeakTag peak={p.peak} name={p.name} main={peakMain} />}
         {p.boost != null && (
           <span className="boost" title={`${p.boost} boost`}>
             <i style={{ width: `${p.boost}%` }} />

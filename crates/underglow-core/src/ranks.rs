@@ -1,4 +1,4 @@
-//! Peak 2v2 rating of the players in a match, for the optional "Peak MMR" setting.
+//! Peak ratings (1v1, 2v2, 3v3) of the players in a match, for the optional "Peak MMR" setting.
 //!
 //! Rocket League's own match feed carries no rating, so this reads the public profile page of each player
 //! on rlstats.net. A lookup sends that player's name (Steam: their account number) to rlstats.net. It is
@@ -6,10 +6,11 @@
 //! `Crawl-delay` in rlstats.net's robots.txt), and every answer is remembered for hours.
 //!
 //! The page has no "all time best" field, but it draws a chart of every rating it ever recorded for the
-//! player, so the peak is the highest Doubles value on that chart. That makes it the highest rating
+//! player, so a peak is the highest value of a mode on that chart. That makes it the highest rating
 //! rlstats.net has seen, which can be lower than the real one for a player it started tracking late.
+//! One page carries all modes, so reading the peaks of all three costs the same single request as one.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Read;
 use std::time::Duration;
@@ -71,12 +72,60 @@ pub fn profile_of(primary_id: &str, name: &str) -> Option<Profile> {
 
 // ── Reading the page ────────────────────────────────────────────────────────
 
-/// The highest Doubles rating on the chart of a profile page. `Ok(None)` when the page is a real answer
-/// but has no Doubles rating (player unknown to the site, or never played Doubles).
-pub fn parse_doubles_peak(html: &str) -> Result<Option<u32>, String> {
+/// The modes that get a peak. The player picks one as the main one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    /// 1v1
+    Duel,
+    /// 2v2
+    #[default]
+    Doubles,
+    /// 3v3
+    Standard,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 3] = [Mode::Duel, Mode::Doubles, Mode::Standard];
+
+    /// Name of the column on the profile page's chart.
+    fn column(self) -> &'static str {
+        match self {
+            Mode::Duel => "Duel",
+            Mode::Doubles => "Doubles",
+            Mode::Standard => "Standard",
+        }
+    }
+}
+
+/// The highest rating of a player in each mode; None where the chart has none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Ratings {
+    pub duel: Option<u32>,
+    pub doubles: Option<u32>,
+    pub standard: Option<u32>,
+}
+
+impl Ratings {
+    pub fn get(&self, mode: Mode) -> Option<u32> {
+        match mode {
+            Mode::Duel => self.duel,
+            Mode::Doubles => self.doubles,
+            Mode::Standard => self.standard,
+        }
+    }
+
+    fn any(&self) -> bool {
+        Mode::ALL.iter().any(|m| self.get(*m).is_some())
+    }
+}
+
+/// The highest 1v1, 2v2 and 3v3 rating on the chart of a profile page. An `Ok` with nothing in it is a real answer
+/// (player unknown to the site, or no rating in these modes).
+pub fn parse_peaks(html: &str) -> Result<Ratings, String> {
     let Some(chart) = html.find("google.visualization.DataTable()") else {
         if html.contains("404 Not Found") {
-            return Ok(None);
+            return Ok(Ratings::default());
         }
         return Err("rlstats.net sent a page Underglow does not understand".into());
     };
@@ -84,8 +133,7 @@ pub fn parse_doubles_peak(html: &str) -> Result<Option<u32>, String> {
     let rows_at = chart.find(".addRows([").ok_or("the rating chart has no rows")?;
 
     // Columns, in order. Commented-out columns (`//data.addColumn`) are not in the rows.
-    let mut doubles = None;
-    let mut index = 0usize;
+    let mut columns: Vec<&str> = Vec::new();
     for line in chart[..rows_at].lines() {
         let line = line.trim();
         if line.starts_with("//") {
@@ -93,29 +141,28 @@ pub fn parse_doubles_peak(html: &str) -> Result<Option<u32>, String> {
         }
         if let Some(at) = line.find(".addColumn('number',") {
             let rest = &line[at + ".addColumn('number',".len()..];
-            let name = rest.split('"').nth(1).unwrap_or("").trim();
-            if name == "Doubles" {
-                doubles = Some(index);
-            }
-            index += 1;
+            columns.push(rest.split('"').nth(1).unwrap_or("").trim());
         }
     }
-    let Some(column) = doubles else { return Ok(None) };
+    let index = Mode::ALL.map(|m| columns.iter().position(|c| *c == m.column()));
 
     let rows = &chart[rows_at + ".addRows([".len()..];
     let rows = &rows[..rows.find("]);").unwrap_or(rows.len())];
-    let mut peak: i64 = 0;
+    let mut peak = [0i64; 3];
     for row in rows.split("[new Date(").skip(1) {
         let row = &row[..row.find(']').unwrap_or(row.len())];
         // "1797402791*1000), 818, 1507, ..." - the first cell is the date.
         let Some(values) = row.split_once(',').map(|(_, v)| v) else { continue };
-        if let Some(v) = values.split(',').nth(column).and_then(|v| v.trim().parse::<i64>().ok()) {
-            if (1..=MAX_MMR).contains(&v) {
-                peak = peak.max(v);
+        let cells: Vec<&str> = values.split(',').collect();
+        for (best, column) in peak.iter_mut().zip(index) {
+            let value = column.and_then(|c| cells.get(c)).and_then(|v| v.trim().parse::<i64>().ok());
+            if let Some(v) = value.filter(|v| (1..=MAX_MMR).contains(v)) {
+                *best = (*best).max(v);
             }
         }
     }
-    Ok((peak > 0).then_some(peak as u32))
+    let of = |i: usize| (peak[i] > 0).then_some(peak[i] as u32);
+    Ok(Ratings { duel: of(0), doubles: of(1), standard: of(2) })
 }
 
 fn profile_url(p: &Profile) -> Result<reqwest::Url, String> {
@@ -125,7 +172,7 @@ fn profile_url(p: &Profile) -> Result<reqwest::Url, String> {
 }
 
 /// Reads one profile page. Slow (a network request), so never call it where a window waits.
-pub fn fetch_doubles_peak(p: &Profile) -> Result<Option<u32>, String> {
+pub fn fetch_peaks(p: &Profile) -> Result<Ratings, String> {
     let client = reqwest::blocking::Client::builder()
         .user_agent(format!("Underglow/{} (+https://underglow.fayber.dev)", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(12))
@@ -139,14 +186,14 @@ pub fn fetch_doubles_peak(p: &Profile) -> Result<Option<u32>, String> {
         .map_err(|e| format!("could not reach rlstats.net: {e}"))?;
     let status = resp.status();
     if status == reqwest::StatusCode::NOT_FOUND {
-        return Ok(None);
+        return Ok(Ratings::default());
     }
     if !status.is_success() {
         return Err(format!("rlstats.net answered {status}"));
     }
     let mut body = Vec::new();
     resp.take(MAX_PAGE).read_to_end(&mut body).map_err(|e| format!("could not read the page: {e}"))?;
-    parse_doubles_peak(&String::from_utf8_lossy(&body))
+    parse_peaks(&String::from_utf8_lossy(&body))
 }
 
 // ── What the app shows ──────────────────────────────────────────────────────
@@ -156,8 +203,9 @@ pub fn fetch_doubles_peak(p: &Profile) -> Result<Option<u32>, String> {
 pub enum PeakStatus {
     /// Waiting its turn or being read.
     Loading,
+    /// The site has a rating for the player in at least one mode.
     Found,
-    /// The site answered, but has no Doubles rating for this player.
+    /// The site answered, but has no rating in these modes for this player.
     Missing,
     /// No answer (offline, site down, page changed).
     Failed,
@@ -168,7 +216,41 @@ pub enum PeakStatus {
 #[serde(rename_all = "camelCase")]
 pub struct PeakView {
     pub status: PeakStatus,
-    pub mmr: Option<u32>,
+    pub duel: Option<u32>,
+    pub doubles: Option<u32>,
+    pub standard: Option<u32>,
+    /// Highest peak of the match in the main mode (see `mark_crowns`).
+    pub crown: bool,
+}
+
+impl PeakView {
+    pub fn new(status: PeakStatus, ratings: Ratings) -> Self {
+        Self { status, duel: ratings.duel, doubles: ratings.doubles, standard: ratings.standard, crown: false }
+    }
+
+    pub fn get(&self, mode: Mode) -> Option<u32> {
+        Ratings { duel: self.duel, doubles: self.doubles, standard: self.standard }.get(mode)
+    }
+}
+
+/// Puts the crown on whoever has the highest peak in the main mode, in the whole match. It waits until every
+/// lookup of the match is in (a number still to come could take it) and needs two rated players, because the
+/// highest of one is no news. Players tied for the top all get it.
+pub fn mark_crowns(views: &mut [Option<PeakView>], main: Mode) {
+    for v in views.iter_mut().flatten() {
+        v.crown = false;
+    }
+    if views.iter().flatten().any(|v| v.status == PeakStatus::Loading) {
+        return;
+    }
+    let rated: Vec<u32> = views.iter().flatten().filter_map(|v| v.get(main)).collect();
+    let Some(&top) = rated.iter().max() else { return };
+    if rated.len() < 2 {
+        return;
+    }
+    for v in views.iter_mut().flatten() {
+        v.crown = v.get(main) == Some(top);
+    }
 }
 
 struct Entry {
@@ -203,7 +285,7 @@ impl Peaks {
 
     /// What the tag of this player shows. An old answer stays up while a new one is fetched.
     pub fn view(&self, p: &Profile) -> PeakView {
-        self.entries.get(&p.key()).map_or(PeakView { status: PeakStatus::Loading, mmr: None }, |e| e.view)
+        self.entries.get(&p.key()).map_or(PeakView::new(PeakStatus::Loading, Ratings::default()), |e| e.view)
     }
 
     /// The next player to read, if any is due.
@@ -211,14 +293,14 @@ impl Peaks {
         self.wanted.iter().find(|p| self.entries.get(&p.key()).is_none_or(|e| e.due(now))).cloned()
     }
 
-    pub fn store(&mut self, p: &Profile, result: Result<Option<u32>, String>, now: u64) {
+    pub fn store(&mut self, p: &Profile, result: Result<Ratings, String>, now: u64) {
         let view = match result {
-            Ok(Some(mmr)) => PeakView { status: PeakStatus::Found, mmr: Some(mmr) },
-            Ok(None) => PeakView { status: PeakStatus::Missing, mmr: None },
-            // A failed read keeps showing the last good number.
+            Ok(r) if r.any() => PeakView::new(PeakStatus::Found, r),
+            Ok(r) => PeakView::new(PeakStatus::Missing, r),
+            // A failed read keeps showing the last good numbers.
             Err(_) => match self.entries.get(&p.key()).map(|e| e.view) {
                 Some(old) if old.status == PeakStatus::Found => old,
-                _ => PeakView { status: PeakStatus::Failed, mmr: None },
+                _ => PeakView::new(PeakStatus::Failed, Ratings::default()),
             },
         };
         self.entries.insert(p.key(), Entry { view, at: now });
@@ -230,7 +312,9 @@ mod tests {
     use super::*;
 
     /// Shaped like a real profile page: a commented-out column that has no values, and rows newest first.
-    fn page(doubles: [i64; 3]) -> String {
+    /// Columns: Duel, Doubles, Standard, Tournament (a placeholder).
+    fn page(duel: [i64; 3], doubles: [i64; 3], standard: [i64; 3]) -> String {
+        let row = |i: usize, t: u64| format!("[new Date({t}*1000), {}, {}, {}, 100,],", duel[i], doubles[i], standard[i]);
         format!(
             r#"<html><script>
             var data = new google.visualization.DataTable();
@@ -242,37 +326,44 @@ mod tests {
             data.addColumn('number', "Tournament");
 
             data.addRows([
-                [new Date(1797402791*1000), 818, {}, 996, 100,],[new Date(1797339801*1000), 818, {}, 996, 100,],[new Date(1797337160*1000), 840, {}, 1010, 100,],
+                {}{}{}
             ]);
             </script></html>"#,
-            doubles[0], doubles[1], doubles[2]
+            row(0, 1797402791),
+            row(1, 1797339801),
+            row(2, 1797337160)
         )
     }
 
+    fn ratings(duel: u32, doubles: u32, standard: u32) -> Ratings {
+        Ratings { duel: Some(duel), doubles: Some(doubles), standard: Some(standard) }
+    }
+
     #[test]
-    fn the_peak_is_the_highest_doubles_value_not_the_latest_or_another_mode() {
-        assert_eq!(parse_doubles_peak(&page([1507, 1549, 1485])), Ok(Some(1549)));
-        // Duel and Standard are higher in some rows and must not leak in.
-        assert_eq!(parse_doubles_peak(&page([900, 700, 800])), Ok(Some(900)));
+    fn each_mode_gets_its_own_highest_value_not_the_latest_or_another_mode() {
+        // Doubles peaks in the middle row, Duel in the last, Standard in the first.
+        let html = page([818, 820, 840], [1507, 1549, 1485], [1030, 996, 990]);
+        assert_eq!(parse_peaks(&html), Ok(ratings(840, 1549, 1030)));
     }
 
     #[test]
     fn placeholders_and_zero_are_not_ratings() {
-        assert_eq!(parse_doubles_peak(&page([0, 0, 0])), Ok(None));
-        assert_eq!(parse_doubles_peak(&page([9999, 0, 1200])), Ok(Some(1200)));
+        let html = page([0, 0, 0], [9999, 0, 1200], [0, 0, 0]);
+        assert_eq!(parse_peaks(&html), Ok(Ratings { duel: None, doubles: Some(1200), standard: None }));
     }
 
     #[test]
     fn an_unknown_player_is_an_answer_but_a_strange_page_is_an_error() {
         let missing = "<HTML><HEAD><TITLE>404 Not Found</TITLE></HEAD><BODY><H1>Not Found</H1></BODY></HTML>";
-        assert_eq!(parse_doubles_peak(missing), Ok(None));
-        assert!(parse_doubles_peak("<html>Just a moment...</html>").is_err());
+        assert_eq!(parse_peaks(missing), Ok(Ratings::default()));
+        assert!(parse_peaks("<html>Just a moment...</html>").is_err());
     }
 
     #[test]
-    fn a_page_without_a_doubles_column_has_no_peak() {
-        let html = "var d = new google.visualization.DataTable();\n d.addColumn('number', \"Duel\");\n d.addRows([[new Date(1*1000), 700,]]);";
-        assert_eq!(parse_doubles_peak(html), Ok(None));
+    fn a_missing_column_leaves_only_that_mode_empty() {
+        // Only Duel and a Solo Standard column (which is not 3v3) on the chart.
+        let html = "var d = new google.visualization.DataTable();\n d.addColumn('number', \"Duel\");\n d.addColumn('number', \"Solo Standard\");\n d.addRows([[new Date(1*1000), 700, 1400,]]);";
+        assert_eq!(parse_peaks(html), Ok(Ratings { duel: Some(700), doubles: None, standard: None }));
     }
 
     #[test]
@@ -313,16 +404,17 @@ mod tests {
         assert_eq!(peaks.view(&a).status, PeakStatus::Loading);
         assert_eq!(peaks.next_due(0), Some(a.clone()));
 
-        peaks.store(&a, Ok(Some(1549)), 10);
-        assert_eq!(peaks.view(&a), PeakView { status: PeakStatus::Found, mmr: Some(1549) });
+        peaks.store(&a, Ok(ratings(818, 1549, 1030)), 10);
+        let seen = peaks.view(&a);
+        assert_eq!((seen.status, seen.duel, seen.doubles, seen.standard), (PeakStatus::Found, Some(818), Some(1549), Some(1030)));
         assert_eq!(peaks.next_due(11), Some(b.clone()));
 
-        peaks.store(&b, Ok(None), 11);
+        peaks.store(&b, Ok(Ratings::default()), 11);
         assert_eq!(peaks.view(&b).status, PeakStatus::Missing);
         assert_eq!(peaks.next_due(12), None);
 
         // The key ignores capitals, so the same player is not fetched twice.
-        assert_eq!(peaks.view(&Profile { platform: "Epic", id: "a".into() }).mmr, Some(1549));
+        assert_eq!(peaks.view(&Profile { platform: "Epic", id: "a".into() }).doubles, Some(1549));
         // A missing player is tried again after half an hour, a found one after six hours.
         assert_eq!(peaks.next_due(11 + MISSING_TTL), Some(b));
         assert_eq!(peaks.next_due(10 + MISSING_TTL), None);
@@ -333,9 +425,9 @@ mod tests {
         let a = Profile { platform: "Epic", id: "A".into() };
         let mut peaks = Peaks::default();
         peaks.want(vec![a.clone()]);
-        peaks.store(&a, Ok(Some(1300)), 0);
+        peaks.store(&a, Ok(ratings(700, 1300, 900)), 0);
         peaks.store(&a, Err("offline".into()), FOUND_TTL);
-        assert_eq!(peaks.view(&a), PeakView { status: PeakStatus::Found, mmr: Some(1300) });
+        assert_eq!((peaks.view(&a).status, peaks.view(&a).doubles), (PeakStatus::Found, Some(1300)));
 
         let mut fresh = Peaks::default();
         fresh.want(vec![a.clone()]);
@@ -347,15 +439,71 @@ mod tests {
         assert_eq!(fresh.next_due(10 * FAILED_TTL), None);
     }
 
+    fn found(duel: u32, doubles: u32, standard: u32) -> Option<PeakView> {
+        Some(PeakView::new(PeakStatus::Found, ratings(duel, doubles, standard)))
+    }
+
+    fn crowns(views: &[Option<PeakView>]) -> Vec<bool> {
+        views.iter().map(|v| v.is_some_and(|v| v.crown)).collect()
+    }
+
+    #[test]
+    fn the_main_mode_decides_who_wears_the_crown() {
+        // You: best 2v2, Mate: best 1v1, Them: best 3v3.
+        let mut views = vec![found(700, 1549, 900), found(1400, 1100, 800), found(600, 1000, 1700)];
+        mark_crowns(&mut views, Mode::Doubles);
+        assert_eq!(crowns(&views), [true, false, false]);
+        mark_crowns(&mut views, Mode::Duel);
+        assert_eq!(crowns(&views), [false, true, false]);
+        mark_crowns(&mut views, Mode::Standard);
+        assert_eq!(crowns(&views), [false, false, true]);
+    }
+
+    #[test]
+    fn ties_share_the_crown_and_players_without_the_main_mode_cannot_win_it() {
+        let none = Some(PeakView::new(PeakStatus::Found, Ratings { duel: Some(500), doubles: None, standard: None }));
+        let mut views = vec![found(1, 1500, 1), found(1, 1500, 1), found(1, 900, 1), none];
+        mark_crowns(&mut views, Mode::Doubles);
+        assert_eq!(crowns(&views), [true, true, false, false]);
+    }
+
+    #[test]
+    fn no_crown_while_a_lookup_is_still_out_or_with_fewer_than_two_ratings() {
+        let loading = Some(PeakView::new(PeakStatus::Loading, Ratings::default()));
+        let mut views = vec![found(1, 1500, 1), found(1, 1200, 1), loading];
+        mark_crowns(&mut views, Mode::Doubles);
+        assert_eq!(crowns(&views), [false, false, false]);
+
+        // Everyone in: the crown appears. A failed lookup does not hold it back.
+        let failed = Some(PeakView::new(PeakStatus::Failed, Ratings::default()));
+        views[2] = failed;
+        mark_crowns(&mut views, Mode::Doubles);
+        assert_eq!(crowns(&views), [true, false, false]);
+
+        // The highest of one is no news (free play, or everybody else unknown).
+        let missing = Some(PeakView::new(PeakStatus::Missing, Ratings::default()));
+        let mut alone = vec![found(1, 1500, 1), missing, missing];
+        mark_crowns(&mut alone, Mode::Doubles);
+        assert_eq!(crowns(&alone), [false, false, false]);
+        // A stale crown is taken back when the situation changes.
+        alone[0].as_mut().unwrap().crown = true;
+        mark_crowns(&mut alone, Mode::Doubles);
+        assert_eq!(crowns(&alone), [false, false, false]);
+    }
+
     /// Needs the internet and reads one real page: `cargo test -p underglow-core -- --ignored live_`.
     #[test]
     #[ignore]
     fn live_lookup_of_a_known_player_and_an_unknown_one() {
         let known = Profile { platform: "Epic", id: "Fayberツ".into() };
-        let peak = fetch_doubles_peak(&known).expect("rlstats.net answers").expect("known player has a Doubles peak");
-        assert!((500..=3000).contains(&peak), "peak {peak}");
+        let r = fetch_peaks(&known).expect("rlstats.net answers");
+        for mode in Mode::ALL {
+            let peak = r.get(mode).unwrap_or_else(|| panic!("known player has a {mode:?} peak"));
+            assert!((300..=3000).contains(&peak), "{mode:?} peak {peak}");
+        }
+        eprintln!("1v1 {:?}, 2v2 {:?}, 3v3 {:?}", r.duel, r.doubles, r.standard);
         std::thread::sleep(CRAWL_DELAY);
         let nobody = Profile { platform: "Epic", id: "zzqxv-no-such-player-82731".into() };
-        assert_eq!(fetch_doubles_peak(&nobody), Ok(None));
+        assert_eq!(fetch_peaks(&nobody), Ok(Ratings::default()));
     }
 }

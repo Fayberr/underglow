@@ -68,7 +68,7 @@ let setup: Setup = {
 };
 
 // Kept between calls so the toggles in a browser preview really switch things on and off.
-let mockSettings: Settings = { keepSwapsOnline: true, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, checkUpdates: true, restoreAfterGame: false, matchStats: true, peakMmr: false, overlay: true, inputOverlay: true, discordStatus: false, discordAppId: "", overlayCorner: "top-right", padLayout: "auto", cueSounds: { myGoal: "a1" } };
+let mockSettings: Settings = { keepSwapsOnline: true, startBakkesOffline: true, bakkesExe: null, onlineIcons: true, checkUpdates: true, restoreAfterGame: false, matchStats: true, peakMmr: false, peakMain: "doubles", overlay: true, inputOverlay: true, discordStatus: false, discordAppId: "", overlayCorner: "top-right", padLayout: "auto", cueSounds: { myGoal: "a1" } };
 
 const state = (): AppStateDto => ({
   version: "0.1.0",
@@ -218,15 +218,22 @@ export function mockImage(kind: string, key: string): string {
 
 function mockStats() {
   // With the Peak setting on, every player carries a tag. One of each answer, so the preview shows them all.
+  const rated = (duel: number, doubles: number, standard: number): Peak => ({ status: "found", duel, doubles, standard, crown: false });
   const peaks: Record<string, Peak> = {
-    You: { status: "found", mmr: 1549 },
-    Teammate: { status: "found", mmr: 1312 },
-    "Opponent one": { status: "found", mmr: 1688 },
-    "Opponent two": { status: "missing", mmr: null },
+    You: rated(818, 1549, 1810),
+    Teammate: rated(1720, 1312, 1205),
+    "Opponent one": rated(1402, 1688, 1544),
+    "Opponent two": { status: "missing", duel: null, doubles: null, standard: null, crown: false },
+  };
+  // The crown goes to the highest peak of the match in the main mode, like the app does.
+  const top = Math.max(...Object.values(peaks).map((v) => v[mockSettings.peakMain] ?? 0));
+  const peakOf = (name: string): Peak | null => {
+    const v = peaks[name];
+    return mockSettings.peakMmr && v ? { ...v, crown: v[mockSettings.peakMain] === top } : null;
   };
   const p = (name: string, team: 0 | 1, goals: number, saves: number, boost: number | null, me = false) => ({
     name, team, score: goals * 100 + saves * 50 + 40, goals, assists: 0, saves, shots: goals + 1, demos: 0, boost, me,
-    peak: mockSettings.peakMmr ? peaks[name] ?? null : null,
+    peak: peakOf(name),
   });
   const rec = (h: number, outcome: "win" | "loss" | "unfinished", us: number, them: number, goals: number, arena: string) => ({
     endedAt: Math.floor(Date.now() / 1000) - h * 600, arena, playlist: 11, outcome, overtime: h === 3, scoreUs: us, scoreThem: them,

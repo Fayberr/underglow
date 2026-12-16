@@ -134,6 +134,8 @@ export interface Settings {
   restoreAfterGame: boolean;
   matchStats: boolean;
   peakMmr: boolean;
+  /** Mode that gets the crown on the Peak tag and whose peak a click copies. */
+  peakMain: PeakMode;
   overlay: boolean;
   inputOverlay: boolean;
   discordStatus: boolean;
@@ -161,14 +163,23 @@ export interface MatchPlayer {
   /** Known for your own team only. */
   boost: number | null;
   me: boolean;
-  /** Highest 2v2 rating of the player. Null while the Peak setting is off. */
+  /** Highest ratings of the player. Null while the Peak setting is off. */
   peak: Peak | null;
 }
 
-/** "loading": waiting its turn; "missing": the site has no 2v2 rating for the player; "failed": no answer yet. */
+/** The modes with a peak. "doubles" is 2v2. */
+export type PeakMode = "duel" | "doubles" | "standard";
+
+/**
+ * "loading": waiting its turn; "found": the site has a rating in at least one mode; "missing": it has none for the
+ * player; "failed": no answer yet. `crown` is set for the highest peak of the match in the main mode.
+ */
 export interface Peak {
   status: "loading" | "found" | "missing" | "failed";
-  mmr: number | null;
+  duel: number | null;
+  doubles: number | null;
+  standard: number | null;
+  crown: boolean;
 }
 
 export interface LiveMatch {

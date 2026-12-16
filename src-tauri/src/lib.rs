@@ -63,6 +63,8 @@ pub struct Settings {
     /// Peak tag (highest 2v2 rating) on every player of the live match. Off by default: it looks each player up on
     /// rlstats.net, so their names leave the PC.
     pub peak_mmr: bool,
+    /// The mode that gets the crown on the Peak tag (highest in the match) and whose peak a click copies.
+    pub peak_main: underglow_core::ranks::Mode,
     /// Small always-on-top box with the session while a match runs.
     pub overlay: bool,
     /// Controller sticks, triggers and buttons in the overlay.
@@ -90,6 +92,7 @@ impl Default for Settings {
             restore_after_game: false,
             match_stats: true,
             peak_mmr: false,
+            peak_main: Default::default(),
             overlay: false,
             input_overlay: false,
             discord_status: false,

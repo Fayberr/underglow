@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { api, listen, type MatchRecord, type Settings, type StatsInfo, type StatsSnapshot } from "../api";
-import { kmh, playlistName, Scoreboard, SessionTiles } from "../components/match";
+import { kmh, PEAK_MODES, playlistName, Scoreboard, SessionTiles } from "../components/match";
 import { Notice, Toggle } from "../components/ui";
 import { plural } from "../lib";
 import { useApp } from "../store";
@@ -54,7 +54,7 @@ export function StatsPage() {
     }
     await refresh();
     // The Peak tags come with the next match update; a switch from the page should show at once.
-    if (patch.peakMmr !== undefined) load();
+    if (patch.peakMmr !== undefined || patch.peakMain !== undefined) load();
   }
 
   async function enableFeed() {
@@ -105,7 +105,7 @@ export function StatsPage() {
             </div>
           ) : info?.live ? (
             <section className="panel">
-              <Scoreboard live={info.live} />
+              <Scoreboard live={info.live} peakMain={s.peakMain} />
             </section>
           ) : (
             <div className="empty">
@@ -162,8 +162,19 @@ export function StatsPage() {
             disabled={!s.matchStats}
             onChange={(v) => void save({ peakMmr: v })}
             title="Show peak MMR"
-            detail="Adds a Peak tag to every player in your match. Hover it to see their highest 2v2 rating, click it to copy the number. To find it, Underglow looks each player up on rlstats.net, so the names in your match are sent there."
+            detail="Adds a Peak tag to every player in your match. Hover it to see their highest 1v1, 2v2 and 3v3 rating. To find them, Underglow looks each player up on rlstats.net, so the names in your match are sent there."
           />
+          <div className="pad-choice">
+            <span className="label">Main MMR</span>
+            <div className="segmented" role="group" aria-label="Main MMR">
+              {PEAK_MODES.map((m) => (
+                <button key={m.id} aria-pressed={s.peakMain === m.id} disabled={!s.peakMmr || !s.matchStats} onClick={() => void save({ peakMain: m.id })}>
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <span className="small">The player with the highest peak in this mode gets a crown on their Peak tag. A click on a tag copies this mode's peak.</span>
+          </div>
         </div>
         <p className="small" style={{ margin: 0 }}>
           The overlay, your Discord status and sounds for moments are under{" "}
