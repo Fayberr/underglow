@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Download, ExternalLink, FileUp, Heart, Map as MapIcon, RefreshCw, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Download, ExternalLink, FileUp, Heart, Map as MapIcon, RefreshCw, Star, Trash2 } from "lucide-react";
 import { api, inTauri, listen, ug, type LibraryMap, type OnlineMap } from "../api";
 import { Notice, SearchBox } from "../components/ui";
 import { openLink, pickFile } from "../files";
@@ -11,6 +11,9 @@ export function MapsPage() {
   const [library, setLibrary] = useState<LibraryMap[] | null>(null);
   const [online, setOnline] = useState<OnlineMap[] | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const requested = useRef(false);
+  const refreshingNow = useRef(false);
   const [q, setQ] = useState("");
   const [dl, setDl] = useState<{ name: string; done: number; total: number; message: string } | null>(null);
 
@@ -24,12 +27,27 @@ export function MapsPage() {
   }, [toast]);
 
   const loadOnline = useCallback(async (force: boolean) => {
+    if (refreshingNow.current) return;
+    requested.current = true;
+    refreshingNow.current = true;
+    setRefreshing(true);
     setOnlineError(null);
-    if (force) setOnline(null);
     try {
-      setOnline(await api.workshopOnline(force));
+      if (!force) {
+        const saved = await api.workshopCached().catch(() => null);
+        if (saved?.items.length) {
+          setOnline(saved.items);
+          if (!saved.stale) return;
+        }
+      }
+      const result = await api.workshopOnline(force);
+      setOnline(result.items);
+      setOnlineError(result.warning);
     } catch (e) {
       setOnlineError((e as Error).message);
+    } finally {
+      refreshingNow.current = false;
+      setRefreshing(false);
     }
   }, []);
 
@@ -37,8 +55,8 @@ export function MapsPage() {
     void loadLibrary();
   }, [loadLibrary]);
   useEffect(() => {
-    if (tab === "browse" && online == null) void loadOnline(false);
-  }, [tab, online, loadOnline]);
+    if (tab === "browse" && !requested.current) void loadOnline(false);
+  }, [tab, loadOnline]);
   useEffect(() => {
     let off: (() => void) | undefined;
     void listen<{ name: string; done: number; total: number; message: string }>("workshop-progress", setDl).then((f) => (off = f));
@@ -48,7 +66,7 @@ export function MapsPage() {
   const have = useMemo(() => new Set((library ?? []).map((m) => m.name.toLowerCase())), [library]);
   const t = q.toLowerCase();
   const libList = (library ?? []).filter((m) => !t || m.name.toLowerCase().includes(t));
-  const onList = (online ?? []).filter((m) => !t || m.name.toLowerCase().includes(t) || m.source.toLowerCase().includes(t));
+  const onList = (online ?? []).filter((m) => !t || m.name.toLowerCase().includes(t) || m.source.toLowerCase().includes(t) || m.author?.toLowerCase().includes(t));
 
   async function download(m: OnlineMap) {
     if (!m.direct_download) {
@@ -120,9 +138,9 @@ export function MapsPage() {
               Add from file
             </button>
           ) : (
-            <button className="btn sm ghost" onClick={() => void loadOnline(true)} disabled={online == null && !onlineError}>
+            <button className="btn sm ghost" onClick={() => void loadOnline(true)} disabled={refreshing}>
               <RefreshCw size={14} />
-              Refresh
+              {refreshing ? "Refreshing" : "Refresh"}
             </button>
           )}
         </div>
@@ -184,54 +202,59 @@ export function MapsPage() {
                 )}
               </div>
             )
-          ) : onlineError ? (
-            <Notice>
-              The workshop list did not load: {onlineError}. Check your internet connection and press Refresh.
-            </Notice>
-          ) : online == null ? (
-            <p className="small">Loading workshop maps</p>
           ) : (
-            <div className="cards">
-              {onList.map((m) => {
-                const owned = have.has(m.name.toLowerCase());
-                const busy = dl?.name === m.name;
-                return (
-                  <article key={`${m.source}-${m.name}`} className="card">
-                    <div className="card-art">
-                      <MapThumb src={m.thumb_url ? ug("wthumb", m.thumb_url) : null} />
-                    </div>
-                    <div className="card-body">
-                      <h3 className="card-title">{m.name}</h3>
-                      <p className="card-desc">{m.short_desc}</p>
-                      <div className="meta">
-                        <span>{m.source}</span>
-                        <span className="num">
-                          <Download size={12} />
-                          {m.downloads.toLocaleString()}
-                        </span>
-                        <span className="num">
-                          <Heart size={12} />
-                          {m.likes.toLocaleString()}
-                        </span>
+            <>
+              {onlineError && <Notice>{onlineError} Press Refresh to retry.</Notice>}
+              {online == null && !onlineError && <p className="small">Loading workshop maps</p>}
+              {online != null && !onList.length && <div className="empty"><b>{q ? `No maps match “${q}”` : "No workshop maps available"}</b></div>}
+              <div className="cards">
+                {onList.map((m) => {
+                  const owned = have.has(m.name.toLowerCase());
+                  const busy = dl?.name === m.name;
+                  return (
+                    <article key={`${m.source}-${m.name}`} className="card">
+                      <div className="card-art">
+                        <MapThumb src={m.thumb_url ? ug("wthumb", m.thumb_url) : null} />
                       </div>
-                      <div className="card-foot">
-                        {owned ? (
-                          <button className="btn sm grow" onClick={() => setTab("library")}>
-                            <Check size={14} />
-                            In your library
-                          </button>
-                        ) : (
-                          <button className="btn sm grow" disabled={!!dl} onClick={() => void download(m)}>
-                            {m.direct_download ? <Download size={14} /> : <ExternalLink size={14} />}
-                            {busy ? "Downloading" : m.direct_download ? "Download" : "Open download page"}
-                          </button>
-                        )}
+                      <div className="card-body">
+                        <h3 className="card-title">{m.name}</h3>
+                        <p className="card-desc">{m.short_desc}</p>
+                        <div className="meta">
+                          <span>{m.source}{m.author && ` · ${m.author}`}</span>
+                          <span className="num">
+                            <Download size={12} />
+                            {m.downloads.toLocaleString()}
+                          </span>
+                          {m.rating != null ? (
+                            <span className="num"><Star size={12} />{m.rating.toFixed(1)}</span>
+                          ) : m.likes > 0 && (
+                            <span className="num"><Heart size={12} />{m.likes.toLocaleString()}</span>
+                          )}
+                        </div>
+                        <div className="card-foot">
+                          {owned ? (
+                            <button className="btn sm grow" onClick={() => setTab("library")}>
+                              <Check size={14} />
+                              In your library
+                            </button>
+                          ) : (
+                            <button className="btn sm grow" disabled={!!dl} onClick={() => void download(m)}>
+                              {m.direct_download ? <Download size={14} /> : <ExternalLink size={14} />}
+                              {busy ? "Downloading" : m.direct_download ? "Download" : "Open download page"}
+                            </button>
+                          )}
+                          {m.direct_download && (m.source === "Modify" || m.source === "BakkesPlugins") && (
+                            <button className="btn sm ghost icon" aria-label={`Open ${m.name} on Modify`} title="Open on Modify" onClick={() => void openLink(m.download_url)}>
+                              <ExternalLink size={14} />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </section>
@@ -240,12 +263,12 @@ export function MapsPage() {
 }
 
 function MapThumb({ src }: { src: string | null }) {
-  const [failed, setFailed] = useState(false);
-  if (!src || failed)
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src)
     return (
       <div className="ph">
         <MapIcon size={22} strokeWidth={1.5} />
       </div>
     );
-  return <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />;
+  return <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} />;
 }

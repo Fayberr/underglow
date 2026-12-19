@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, ExternalLink, FileUp, Plug, RefreshCw, Trash2 } from "lucide-react";
-import { api, inTauri, type InstalledPlugin, type OnlinePlugin } from "../api";
+import { api, inTauri, ug, type InstalledPlugin, type OnlinePlugin } from "../api";
 import { Notice, SearchBox, Stars, Toggle } from "../components/ui";
 import { openLink, pickFile } from "../files";
 import { fmtBytes, plural } from "../lib";
@@ -14,8 +14,11 @@ export function PluginsPage() {
   const [installed, setInstalled] = useState<InstalledPlugin[] | null>(null);
   const [online, setOnline] = useState<OnlinePlugin[] | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const requested = useRef(false);
+  const refreshingNow = useRef(false);
   const [q, setQ] = useState("");
-  const [busy, setBusy] = useState<string | number | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const bakkes = st?.bakkes;
 
   const load = useCallback(async () => {
@@ -28,21 +31,25 @@ export function PluginsPage() {
   }, [toast]);
 
   const loadOnline = useCallback(async (force: boolean) => {
+    if (refreshingNow.current) return;
+    requested.current = true;
+    refreshingNow.current = true;
+    setRefreshing(true);
     setOnlineError(null);
-    // The saved list shows at once; a fresh one replaces it quietly when it is due.
-    let shown = false;
-    if (!force) {
-      const saved = await api.pluginsCached().catch(() => null);
-      if (saved) {
-        setOnline(saved.plugins);
-        shown = true;
-        if (!saved.stale) return;
-      }
-    }
     try {
-      setOnline(await api.pluginsOnline(true));
+      if (!force) {
+        const saved = await api.pluginsCached().catch(() => null);
+        if (saved) {
+          setOnline(saved.plugins);
+          if (!saved.stale) return;
+        }
+      }
+      setOnline(await api.pluginsOnline(force));
     } catch (e) {
-      if (!shown) setOnlineError((e as Error).message);
+      setOnlineError((e as Error).message);
+    } finally {
+      refreshingNow.current = false;
+      setRefreshing(false);
     }
   }, []);
 
@@ -50,8 +57,8 @@ export function PluginsPage() {
     if (bakkes?.installed) void load();
   }, [bakkes?.installed, load]);
   useEffect(() => {
-    if (tab === "browse" && online == null) void loadOnline(false);
-  }, [tab, online, loadOnline]);
+    if (tab === "browse" && !requested.current) void loadOnline(false);
+  }, [tab, loadOnline]);
 
   const remember = setup.plugins != null;
   const haveNames = useMemo(() => new Set((installed ?? []).map((p) => norm(p.name))), [installed]);
@@ -95,7 +102,7 @@ export function PluginsPage() {
     setBusy(p.id);
     try {
       const names = await api.pluginInstall(p.id);
-      toast("ok", `${p.title} installed`, names.length ? `Turned on: ${names.join(", ")}` : undefined);
+      toast("ok", `${p.title} installed`, names.length ? names.join(", ") : undefined);
       await load();
     } catch (e) {
       toast("bad", `${p.title} did not install`, (e as Error).message);
@@ -153,7 +160,7 @@ export function PluginsPage() {
             <h1 className="display">Plugins</h1>
             <p className="lede">BakkesMod plugins only load when you press Play offline. Online, Rocket League starts with anti-cheat and no plugins.</p>
           </div>
-          <SearchBox value={q} onChange={setQ} placeholder={tab === "installed" ? "Search your plugins" : "Search BakkesPlugins"} />
+          <SearchBox value={q} onChange={setQ} placeholder={tab === "installed" ? "Search your plugins" : "Search Modify"} />
         </div>
         <div className="row" style={{ marginBottom: 14 }}>
           <div className="tabs grow" role="tablist">
@@ -162,7 +169,7 @@ export function PluginsPage() {
               <span className="count">{installed?.length ?? ""}</span>
             </button>
             <button role="tab" className="tab" aria-selected={tab === "browse"} onClick={() => setTab("browse")}>
-              Browse BakkesPlugins
+              Browse Modify
             </button>
           </div>
           {tab === "installed" ? (
@@ -171,9 +178,9 @@ export function PluginsPage() {
               Install from zip
             </button>
           ) : (
-            <button className="btn sm ghost" onClick={() => void loadOnline(true)} disabled={online == null && !onlineError}>
+            <button className="btn sm ghost" onClick={() => void loadOnline(true)} disabled={refreshing}>
               <RefreshCw size={14} />
-              Refresh
+              {refreshing ? "Refreshing" : "Refresh"}
             </button>
           )}
         </div>
@@ -210,7 +217,7 @@ export function PluginsPage() {
                     <b>{q ? `No plugins match “${q}”` : "No plugins installed"}</b>
                     {!q && (
                       <button className="btn sm" onClick={() => setTab("browse")}>
-                        Browse BakkesPlugins
+                        Browse Modify
                       </button>
                     )}
                   </div>
@@ -229,52 +236,54 @@ export function PluginsPage() {
                 {remember && <span className="small num">{plural(setup.plugins!.length, "plugin")} on in this setup</span>}
               </div>
             </div>
-          ) : onlineError ? (
-            <Notice>BakkesPlugins did not load: {onlineError}. Check your internet connection and press Refresh.</Notice>
-          ) : online == null ? (
-            <p className="small">Loading plugins from BakkesPlugins</p>
           ) : (
-            <div className="cards">
-              {onList.map((p) => {
-                const have = haveNames.has(norm(p.title)) || [...haveNames].some((n) => n.length > 4 && norm(p.title).startsWith(n));
-                return (
-                  <article key={p.id} className="card">
-                    <div className="card-art">
-                      <PluginThumb src={p.thumb} />
-                    </div>
-                    <div className="card-body">
-                      <h3 className="card-title">{p.title}</h3>
-                      <span className="small">
-                        by {p.author}, {p.version}
-                      </span>
-                      <p className="card-desc">{p.description}</p>
-                      <div className="meta">
-                        <Stars value={p.rating} />
-                        <span className="num">
-                          <Download size={12} />
-                          {p.downloads}
-                        </span>
-                        {p.updated && <span>Updated {p.updated}</span>}
+            <>
+              {onlineError && <Notice>{onlineError} Press Refresh to retry.</Notice>}
+              {online == null && !onlineError && <p className="small">Loading plugins from Modify</p>}
+              {online != null && !onList.length && <div className="empty"><b>{q ? `No plugins match “${q}”` : "No plugins available"}</b></div>}
+              <div className="cards">
+                {onList.map((p) => {
+                  const have = haveNames.has(norm(p.title)) || [...haveNames].some((n) => n.length > 4 && norm(p.title).startsWith(n));
+                  const pageUrl = p.pageUrl ?? `https://bakkesplugins.com/plugin/${p.id}`;
+                  return (
+                    <article key={p.id} className="card">
+                      <div className="card-art">
+                        <PluginThumb src={p.thumb ? ug("wthumb", p.thumb) : null} />
                       </div>
-                      <div className="card-foot">
-                        <button className="btn sm grow" disabled={busy != null} onClick={() => void install(p)}>
-                          {have ? <Check size={14} /> : <Download size={14} />}
-                          {busy === p.id ? "Installing" : have ? "Reinstall" : "Install"}
-                        </button>
-                        <button
-                          className="btn sm ghost icon"
-                          aria-label={`Open ${p.title} on BakkesPlugins`}
-                          title="Open on BakkesPlugins"
-                          onClick={() => void openLink(`https://bakkesplugins.com/plugins/view/${p.id}`)}
-                        >
-                          <ExternalLink size={14} />
-                        </button>
+                      <div className="card-body">
+                        <h3 className="card-title">{p.title}</h3>
+                        {p.author && <span className="small">by {p.author}{p.version && `, ${p.version}`}</span>}
+                        <p className="card-desc">{p.description}</p>
+                        <div className="meta">
+                          <Stars value={p.rating} />
+                          <span className="num">
+                            <Download size={12} />
+                            {p.downloads}
+                          </span>
+                          {p.updated && <span>Updated {p.updated}</span>}
+                        </div>
+                        <div className="card-foot">
+                          {p.directDownload ? (
+                            <button className="btn sm grow" disabled={busy != null} onClick={() => void install(p)}>
+                              {have ? <Check size={14} /> : <Download size={14} />}
+                              {busy === p.id ? "Installing" : have ? "Reinstall" : "Install"}
+                            </button>
+                          ) : <span className="small grow">Open on Modify to install</span>}
+                          <button
+                            className="btn sm ghost icon"
+                            aria-label={`Open ${p.title} on Modify`}
+                            title="Open on Modify"
+                            onClick={() => void openLink(pageUrl)}
+                          >
+                            <ExternalLink size={14} />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </section>
@@ -283,12 +292,12 @@ export function PluginsPage() {
 }
 
 function PluginThumb({ src }: { src: string | null }) {
-  const [failed, setFailed] = useState(false);
-  if (!src || failed)
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src)
     return (
       <div className="ph">
         <Plug size={22} strokeWidth={1.5} />
       </div>
     );
-  return <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />;
+  return <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} />;
 }

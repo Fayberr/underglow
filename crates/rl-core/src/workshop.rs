@@ -12,9 +12,9 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 use zip::ZipArchive;
 
@@ -24,15 +24,75 @@ fn shared_http_client() -> Option<&'static reqwest::blocking::Client> {
         .get_or_init(|| {
             reqwest::blocking::Client::builder()
                 .timeout(Duration::from_secs(15))
-                .user_agent(concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) RLSwapper/", env!("CARGO_PKG_VERSION")))
+                .user_agent(WORKSHOP_USER_AGENT)
                 .build()
                 .ok()
         })
         .as_ref()
 }
 
+const WORKSHOP_USER_AGENT: &str = "Underglow (+https://underglow.fayber.dev)";
+const MAX_MAP_DOWNLOAD: u64 = 512 * 1024 * 1024;
+const MAX_MAP_EXPANDED: u64 = 1024 * 1024 * 1024;
+
+/// Enforces a portable path component independent of the host doing extraction.
+pub fn safe_archive_component(part: &str) -> bool {
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    !part.is_empty()
+        && !part.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*'])
+        && !part.ends_with(['.', ' '])
+        && !part.chars().any(char::is_control)
+        && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        && !["COM", "LPT"].into_iter().any(|prefix| {
+            stem.strip_prefix(prefix).is_some_and(|number| {
+                matches!(
+                    number,
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        })
+}
+
+/// A private, uniquely named staging directory on the destination filesystem.
+pub struct WorkshopStage(PathBuf);
+
+impl WorkshopStage {
+    pub fn new(parent: &Path) -> Result<Self, String> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        loop {
+            let path = parent.join(format!(
+                ".underglow-stage-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for WorkshopStage {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 pub const WORKSHOP_SAFE_SLOT: &str = "Labs_Underpass_P.upk";
-pub const WORKSHOP_TEXTURES_PAGE_URL: &str = "https://bakkesplugins.com/maps/96";
 pub const WORKSHOP_TEXTURES_CDN_FALLBACK_URL: &str =
     "https://cdn.bakkesplugins.com/uploads/bda9556fe79d4359afb8e000ac7ec63e-96_1.0.0_6858564db4de4cba8ce31032563a0c44.zip";
 
@@ -60,6 +120,7 @@ pub struct WorkshopMapEntry {
     pub name: String,
     pub description: String,
     pub map_file_rel: String,
+    /// Thumbnail path relative to the library root. Older entries store a bare filename.
     pub thumb_file_rel: Option<String>,
     pub extra_files_rel: Vec<String>,
     pub source_url: Option<String>,
@@ -77,6 +138,8 @@ pub struct OnlineWorkshopItem {
     pub thumb_url: Option<String>,
     pub downloads: u64,
     pub likes: u64,
+    pub rating: Option<f32>,
+    pub author: Option<String>,
     #[serde(default)]
     pub source: String,
     #[serde(default = "default_true")]
@@ -336,20 +399,15 @@ pub fn deduplicate_workshop_library() -> usize {
 }
 
 pub fn list_library_maps() -> Vec<WorkshopMapEntry> {
-    let _ = deduplicate_workshop_library();
+    let _guard = MAP_LIBRARY_WRITE.lock().ok();
     let root = get_workshop_library_dir();
     let mut list = Vec::new();
     let Ok(entries) = fs::read_dir(&root) else {
         return list;
     };
     for e in entries.flatten() {
-        let meta_p = e.path().join("workshop.json");
-        if meta_p.is_file() {
-            if let Ok(txt) = fs::read_to_string(&meta_p) {
-                if let Ok(m) = serde_json::from_str::<WorkshopMapEntry>(&txt) {
-                    list.push(m);
-                }
-            }
+        if let Some(map) = read_library_entry(&e.path()) {
+            list.push(map);
         }
     }
     list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -378,6 +436,7 @@ pub fn delete_library_map(entry: &WorkshopMapEntry) -> Result<(), String> {
     {
         return Err("Invalid workshop map ID".into());
     }
+    let _guard = MAP_LIBRARY_WRITE.lock().map_err(|e| e.to_string())?;
     let dir = get_workshop_library_dir().join(&entry.id);
     if dir.exists() {
         fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
@@ -385,9 +444,30 @@ pub fn delete_library_map(entry: &WorkshopMapEntry) -> Result<(), String> {
     Ok(())
 }
 
-/// Imports a `.udk`, `.upk`, or `.zip` Workshop map archive into `Downloads\RL Swapper\Workshop Maps\`,
-/// using a deterministic slug folder and deduplicating any legacy timestamped copies of the same map.
-pub fn import_workshop_file_or_zip(src_path: &Path, display_name_override: Option<&str>, source_url: Option<&str>) -> Result<WorkshopMapEntry, String> {
+static MAP_LIBRARY_WRITE: Mutex<()> = Mutex::new(());
+
+/// Imports a Workshop file into a deterministic folder after preparing it in private.
+pub fn import_workshop_file_or_zip(
+    src_path: &Path,
+    display_name_override: Option<&str>,
+    source_url: Option<&str>,
+) -> Result<WorkshopMapEntry, String> {
+    import_workshop_in(
+        &get_workshop_library_dir(),
+        src_path,
+        display_name_override,
+        source_url,
+        None,
+    )
+}
+
+fn import_workshop_in(
+    root: &Path,
+    src_path: &Path,
+    display_name: Option<&str>,
+    source_url: Option<&str>,
+    online: Option<&OnlineWorkshopItem>,
+) -> Result<WorkshopMapEntry, String> {
     if !src_path.is_file() {
         return Err(format!("File not found: {}", src_path.display()));
     }
@@ -395,11 +475,10 @@ pub fn import_workshop_file_or_zip(src_path: &Path, display_name_override: Optio
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
-        .to_lowercase();
-
-    let raw_title = display_name_override
+        .to_ascii_lowercase();
+    let raw_title = display_name
         .filter(|s| !s.trim().is_empty())
-        .map(|s| s.to_string())
+        .map(str::to_string)
         .unwrap_or_else(|| {
             src_path
                 .file_stem()
@@ -407,51 +486,40 @@ pub fn import_workshop_file_or_zip(src_path: &Path, display_name_override: Optio
                 .to_string_lossy()
                 .replace('_', " ")
         });
-    let lib_root = get_workshop_library_dir();
-    let base_slug = {
-        let s = sanitize_slug(&raw_title);
-        if s.is_empty() { "workshop_map".to_string() } else { s }
+    let id = sanitize_slug(&raw_title);
+    let id = if id.is_empty() {
+        "workshop_map".into()
+    } else if safe_archive_component(&id) {
+        id
+    } else {
+        format!("workshop_{id}")
     };
-
-    // Remove any legacy timestamped duplicate folders for this same map title before writing canonical folder
-    if let Ok(entries) = fs::read_dir(&lib_root) {
-        for e in entries.flatten() {
-            let meta_p = e.path().join("workshop.json");
-            if let Ok(txt) = fs::read_to_string(&meta_p) {
-                if let Ok(existing) = serde_json::from_str::<WorkshopMapEntry>(&txt) {
-                    if sanitize_slug(&existing.name) == base_slug && existing.id != base_slug {
-                        let _ = fs::remove_dir_all(e.path());
-                    }
-                }
-            }
-        }
-    }
-
-    let id = base_slug;
-    let dest_dir = lib_root.join(&id);
-    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
+    let stage = WorkshopStage::new(root)?;
+    let dest_dir = stage.path().join("map");
+    fs::create_dir(&dest_dir).map_err(|e| e.to_string())?;
 
     let mut map_file_rel: Option<String> = None;
-    let mut best_map_size = 0u64;
+    let mut best_map = (false, 0u64);
+    let mut expanded = 0u64;
+    let mut seen_files = HashSet::new();
     let mut thumb_file_rel: Option<String> = None;
     let mut extra_files_rel: Vec<String> = Vec::new();
-    let mut description = String::from("Imported Workshop Map (.UDK / .UPK)");
+    let mut description = online
+        .map(|item| item.short_desc.clone())
+        .filter(|desc| !desc.is_empty())
+        .unwrap_or_else(|| "Imported Workshop Map (.UDK / .UPK)".into());
 
     if ext == "zip" {
         let f = File::open(src_path).map_err(|e| e.to_string())?;
         let mut archive = ZipArchive::new(f).map_err(|e| format!("Invalid ZIP archive: {e}"))?;
         for i in 0..archive.len() {
-            let mut zf = archive.by_index(i).map_err(|e| e.to_string())?;
+            let zf = archive.by_index(i).map_err(|e| e.to_string())?;
             if !zf.is_file() {
                 continue;
             }
             let zname = zf.name().map_err(|e| e.to_string())?.to_string();
-            let base_nm = Path::new(&zname)
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            if base_nm.is_empty() || base_nm.starts_with('.') {
+            let base_nm = zname.rsplit(['/', '\\']).next().unwrap_or("").to_string();
+            if base_nm.starts_with('.') || !safe_archive_component(&base_nm) {
                 continue;
             }
             let f_ext = Path::new(&base_nm)
@@ -461,30 +529,55 @@ pub fn import_workshop_file_or_zip(src_path: &Path, display_name_override: Optio
                 .to_lowercase();
 
             if f_ext == "udk" || f_ext == "upk" || f_ext == "tfc" {
+                if !seen_files.insert(base_nm.to_ascii_lowercase()) {
+                    return Err(format!(
+                        "The Workshop archive contains duplicate file names: {base_nm}"
+                    ));
+                }
                 let out_file = dest_dir.join(&base_nm);
-                let sz = {
-                    let mut out = File::create(&out_file).map_err(|e| e.to_string())?;
-                    io::copy(&mut zf, &mut out).map_err(|e| e.to_string())?
+                let mut out = File::create(&out_file).map_err(|e| e.to_string())?;
+                let remaining = if online.is_some() {
+                    MAX_MAP_EXPANDED - expanded
+                } else {
+                    u64::MAX - 1
                 };
-
-                if (f_ext == "udk" || (f_ext == "upk" && base_nm.to_lowercase().ends_with("_p.upk")))
-                    && sz > best_map_size
-                {
-                    if let Some(prev) = map_file_rel.replace(base_nm.clone()) {
+                let expected = zf.size();
+                if expected > remaining {
+                    return Err("The extracted Workshop archive exceeds the size limit.".into());
+                }
+                let sz =
+                    io::copy(&mut zf.take(remaining + 1), &mut out).map_err(|e| e.to_string())?;
+                if sz != expected {
+                    return Err("The Workshop archive contains an incomplete file.".into());
+                }
+                expanded += sz;
+                if f_ext != "tfc" && online.is_some() {
+                    validate_map_file(&out_file, true)?;
+                }
+                let is_primary = f_ext == "udk" || base_nm.to_ascii_lowercase().ends_with("_p.upk");
+                if f_ext != "tfc" && (is_primary, sz) > best_map {
+                    if let Some(prev) = map_file_rel.replace(base_nm) {
                         extra_files_rel.push(prev);
                     }
-                    best_map_size = sz;
-                } else if f_ext == "upk" && map_file_rel.is_none() && sz > best_map_size {
-                    best_map_size = sz;
-                    map_file_rel = Some(base_nm.clone());
+                    best_map = (is_primary, sz);
                 } else {
-                    extra_files_rel.push(base_nm.clone());
+                    extra_files_rel.push(base_nm);
                 }
-            } else if matches!(f_ext.as_str(), "png" | "jpg" | "jpeg" | "webp") && thumb_file_rel.is_none() {
-                let out_img = dest_dir.join(&base_nm);
-                if let Ok(mut out) = File::create(&out_img) {
-                    if io::copy(&mut zf, &mut out).is_ok() {
-                        thumb_file_rel = Some(base_nm);
+            } else if matches!(f_ext.as_str(), "png" | "jpg" | "jpeg" | "webp")
+                && thumb_file_rel.is_none()
+            {
+                let mut bytes = Vec::new();
+                if zf.take(MAX_THUMB_BYTES + 1).read_to_end(&mut bytes).is_ok()
+                    && bytes.len() as u64 <= MAX_THUMB_BYTES
+                {
+                    if let Ok(thumb) = image::load_from_memory(&bytes) {
+                        if thumb
+                            .thumbnail(220, 124)
+                            .save(dest_dir.join("thumb.png"))
+                            .is_ok()
+                        {
+                            thumb_file_rel = Some("thumb.png".into());
+                        }
                     }
                 }
             } else if f_ext == "json" && base_nm.to_lowercase().ends_with(".json") {
@@ -504,42 +597,93 @@ pub fn import_workshop_file_or_zip(src_path: &Path, display_name_override: Optio
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        let mut hdr = [0u8; 64];
-        let hdr_ok = File::open(src_path)
-            .and_then(|mut f| f.read_exact(&mut hdr))
-            .is_ok()
-            && read_u32_le(&hdr, 0) == PACKAGE_FILE_TAG;
-        if !hdr_ok {
-            let _ = fs::remove_dir_all(&dest_dir);
-            return Err("File does not have a valid UE3 UPK/UDK header magic.".into());
-        }
+        validate_map_file(src_path, online.is_some())?;
         fs::copy(src_path, dest_dir.join(&base_nm)).map_err(|e| e.to_string())?;
         map_file_rel = Some(base_nm);
     } else {
-        let _ = fs::remove_dir_all(&dest_dir);
         return Err("Unsupported format. Select a .UDK, .UPK, or .ZIP Workshop archive.".into());
     }
 
-    let Some(map_rel) = map_file_rel else {
-        let _ = fs::remove_dir_all(&dest_dir);
-        return Err("No .UDK or .UPK map package found inside archive.".into());
-    };
+    let map_rel = map_file_rel.ok_or("No .UDK or .UPK map package found inside archive.")?;
+    if thumb_file_rel.is_none() {
+        if let Some(thumb) = online
+            .and_then(|m| m.thumb_url.as_deref())
+            .and_then(fetch_or_cache_thumb)
+        {
+            if thumb.save(dest_dir.join("thumb.png")).is_ok() {
+                thumb_file_rel = Some("thumb.png".into());
+            }
+        }
+    }
 
     let entry = WorkshopMapEntry {
         id: id.clone(),
         name: raw_title,
         description,
         map_file_rel: map_rel,
-        thumb_file_rel,
+        thumb_file_rel: thumb_file_rel.map(|name| format!("{id}/{name}")),
         extra_files_rel,
         source_url: source_url.map(|s| s.to_string()),
     };
     fs::write(
         dest_dir.join("workshop.json"),
-        serde_json::to_string_pretty(&entry).unwrap(),
+        serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
+
+    let _guard = MAP_LIBRARY_WRITE.lock().map_err(|e| e.to_string())?;
+    let installed = root.join(&entry.id);
+    // Re-downloading an intact map keeps the same files and library references.
+    if online.is_some() {
+        if let Some(existing) = read_library_entry(&installed) {
+            if validate_map_file(&installed.join(&existing.map_file_rel), true).is_ok() {
+                return Ok(existing);
+            }
+        }
+    }
+    if !installed.exists() {
+        fs::rename(dest_dir, installed).map_err(|e| e.to_string())?;
+        return Ok(entry);
+    }
+    // A replacement is fully validated before moving the old directory aside.
+    let backup = stage.path().join("previous");
+    fs::rename(&installed, &backup).map_err(|e| e.to_string())?;
+    if let Err(e) = fs::rename(dest_dir, &installed) {
+        if let Err(restore) = fs::rename(&backup, &installed) {
+            std::mem::forget(stage);
+            return Err(format!(
+                "Could not restore the former map ({restore}). Its files are at {}.",
+                backup.display()
+            ));
+        }
+        return Err(format!("Could not publish the map: {e}"));
+    }
     Ok(entry)
+}
+
+fn read_library_entry(dir: &Path) -> Option<WorkshopMapEntry> {
+    let mut entry: WorkshopMapEntry =
+        serde_json::from_slice(&fs::read(dir.join("workshop.json")).ok()?).ok()?;
+    if let Some(file) = &mut entry.thumb_file_rel {
+        if !file.contains(['/', '\\']) {
+            *file = format!("{}/{file}", entry.id);
+        }
+    }
+    Some(entry)
+}
+
+fn validate_map_file(path: &Path, parse_header: bool) -> Result<(), String> {
+    let mut hdr = Vec::new();
+    File::open(path)
+        .and_then(|f| f.take(4096).read_to_end(&mut hdr))
+        .map_err(|e| e.to_string())?;
+    if hdr.len() < 64 || read_u32_le(&hdr, 0) != PACKAGE_FILE_TAG {
+        return Err("File does not have a valid UE3 UPK/UDK header magic.".into());
+    }
+    if parse_header {
+        parse_upk_prefix(&hdr).map_err(|e| format!("Corrupt UPK/UDK header: {e}"))?;
+    }
+    Ok(())
 }
 
 /// Loads a Workshop `.udk`/`.upk` map into the safe offline Free Play slot (`Labs_Underpass_P.upk`)
@@ -549,6 +693,7 @@ pub fn load_workshop_map_into_underpass(
     cooked_dir: &Path,
     entry: &WorkshopMapEntry,
 ) -> Result<(String, Vec<String>), String> {
+    let _guard = MAP_LIBRARY_WRITE.lock().map_err(|e| e.to_string())?;
     let target_path = cooked_dir.join(WORKSHOP_SAFE_SLOT);
     if !target_path.exists() {
         return Err(format!("Safe Workshop slot {} not found in {}", WORKSHOP_SAFE_SLOT, cooked_dir.display()));
@@ -668,6 +813,8 @@ pub fn fetch_lethamyr_catalog_page(page: usize) -> Result<OnlineWorkshopPage, St
                 thumb_url,
                 downloads,
                 likes,
+                rating: None,
+                author: None,
                 source: "Lethamyr".into(),
                 direct_download: true,
             });
@@ -685,131 +832,6 @@ pub fn fetch_lethamyr_catalog_page(page: usize) -> Result<OnlineWorkshopPage, St
         total,
         items,
     })
-}
-
-fn unescape_html_basic(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&#x27;", "'")
-        .replace("&#39;", "'")
-        .replace("&quot;", "\"")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&nbsp;", " ")
-        .trim()
-        .to_string()
-}
-
-fn strip_html_tags(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut in_tag = false;
-    for ch in s.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
-    }
-    unescape_html_basic(&out)
-}
-
-/// Parses one HTML page of `https://bakkesplugins.com/maps?page=N`, returning `(max_page, items)`.
-pub fn parse_bakkesplugins_maps_html(html: &str) -> (usize, Vec<OnlineWorkshopItem>) {
-    let mut max_page = 1usize;
-    let mut scan = html;
-    while let Some(pos) = scan.find("page=") {
-        let tail = &scan[pos + 5..];
-        let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if let Ok(p) = digits.parse::<usize>() {
-            if p > max_page && p <= 500 {
-                max_page = p;
-            }
-        }
-        scan = &scan[pos + 5..];
-    }
-
-    let mut items = Vec::new();
-    let mut seen_ids = HashSet::new();
-    let mut cursor = 0usize;
-    while let Some(rel) = html[cursor..].find("href=\"/maps/") {
-        let tag_start = cursor + rel;
-        let id_tail = &html[tag_start + 12..];
-        let id_str: String = id_tail.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if id_str.is_empty() {
-            cursor = tag_start + 12;
-            continue;
-        }
-        let next_card = html[tag_start + 12..]
-            .find("href=\"/maps/")
-            .map(|n| tag_start + 12 + n)
-            .unwrap_or_else(|| (tag_start + 4096).min(html.len()));
-        let card = &html[tag_start..next_card];
-        cursor = tag_start + 12 + id_str.len();
-
-        if !seen_ids.insert(id_str.clone()) {
-            continue;
-        }
-
-        // Extract title from <h2>...</h2>
-        let name = if let Some(h2) = card.find("<h2") {
-            let after_h2 = &card[h2..];
-            if let Some(gt) = after_h2.find('>') {
-                if let Some(end_h2) = after_h2[gt + 1..].find("</h2>") {
-                    strip_html_tags(&after_h2[gt + 1..gt + 1 + end_h2])
-                } else {
-                    String::new()
-                }
-            } else {
-                String::new()
-            }
-        } else {
-            String::new()
-        };
-        if name.is_empty() {
-            continue;
-        }
-
-        // Preview thumbnail on cdn.bakkesplugins.com/uploads/
-        let thumb_url = card.find("https://cdn.bakkesplugins.com/uploads/").and_then(|u0| {
-            let sub = &card[u0..];
-            sub.find('"').map(|q| sub[..q].to_string())
-        });
-
-        // Short description inside <p ...>...</p>
-        let short_desc = if let Some(p0) = card.find("<p ") {
-            let after_p = &card[p0..];
-            if let Some(gt) = after_p.find('>') {
-                if let Some(end_p) = after_p[gt + 1..].find("</p>") {
-                    strip_html_tags(&after_p[gt + 1..gt + 1 + end_p])
-                        .lines()
-                        .next()
-                        .unwrap_or("")
-                        .chars()
-                        .take(160)
-                        .collect()
-                } else {
-                    String::new()
-                }
-            } else {
-                String::new()
-            }
-        } else {
-            String::new()
-        };
-
-        items.push(OnlineWorkshopItem {
-            name,
-            short_desc,
-            download_url: format!("https://bakkesplugins.com/maps/{}", id_str),
-            thumb_url,
-            downloads: 0,
-            likes: 0,
-            source: "BakkesPlugins".into(),
-            direct_download: true,
-        });
-    }
-
-    (max_page, items)
 }
 
 /// Extracts a direct CDN archive link (`https://cdn.bakkesplugins.com/uploads/...zip/.udk/.upk`)
@@ -945,7 +967,14 @@ fn fetch_steam_workshop_catalog_items(
                     thumb_url: preview,
                     downloads: subs,
                     likes,
-                    source: if has_direct { "Steam Direct" } else { "Steam Workshop" }.into(),
+                    rating: None,
+                    author: None,
+                    source: if has_direct {
+                        "Steam Direct"
+                    } else {
+                        "Steam Workshop"
+                    }
+                    .into(),
                     direct_download: has_direct,
                 });
             }
@@ -956,108 +985,728 @@ fn fetch_steam_workshop_catalog_items(
     fetched.into_iter().flatten().collect()
 }
 
-/// Fetches ALL available pages from `lethamyr.com/api/v1/maps`, `bakkesplugins.com/maps` (+ utilities),
-/// and top Steam Workshop Rocket League maps (`appid=252950`), deduplicates & caches for 24h (1,000+ maps).
-pub fn fetch_all_online_workshop_maps(force_refresh: bool) -> Result<Vec<OnlineWorkshopItem>, String> {
-    let cache_path = get_workshop_library_dir().join("_online_catalog_cache_v2.json");
-    if !force_refresh && cache_path.is_file() {
-        if let Ok(meta) = fs::metadata(&cache_path) {
-            if let Ok(mod_t) = meta.modified() {
-                if SystemTime::now().duration_since(mod_t).unwrap_or(Duration::MAX)
-                    < Duration::from_secs(24 * 3600)
-                {
-                    if let Ok(raw) = fs::read_to_string(&cache_path) {
-                        if let Ok(cached) = serde_json::from_str::<Vec<OnlineWorkshopItem>>(&raw) {
-                            if cached.len() > 400 {
-                                return Ok(cached);
-                            }
+/// Public, game-scoped API used by both browsers. Release files are resolved on selection,
+/// keeping catalog refreshes small and avoiding one request per card.
+pub mod modify {
+    use super::*;
+    use reqwest::blocking::{Client, Response};
+    use reqwest::Url;
+    use std::time::Instant;
+
+    const SITE: &str = "https://modifyapp.com";
+    const PAGE_SIZE: usize = 60;
+    const MAX_PAGES: usize = 20;
+    const MAX_JSON: u64 = 2 * 1024 * 1024;
+    static NEXT_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
+
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Listing {
+        pub public_id: String,
+        slug: String,
+        pub name: String,
+        pub summary: Option<String>,
+        pub owner: Option<Owner>,
+        banner_url: Option<String>,
+        pub download_count: u64,
+        pub rating_average: Option<f32>,
+        pub updated_at: Option<String>,
+        game: String,
+        content_type: String,
+        pub payload_kind: String,
+    }
+
+    #[derive(Debug, Deserialize)]
+    pub struct Owner {
+        pub name: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Page {
+        items: Vec<Listing>,
+        page: usize,
+        page_size: usize,
+        total: usize,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Detail {
+        public_id: String,
+        game: String,
+        content_type: String,
+        releases: Vec<Release>,
+    }
+
+    #[derive(Deserialize)]
+    struct Release {
+        files: Vec<Asset>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Asset {
+        kind: String,
+        pub file_name: String,
+        pub size_bytes: Option<u64>,
+        pub sha256: Option<String>,
+        download_url: String,
+    }
+
+    impl Listing {
+        pub fn page_url(&self, kind: &str) -> String {
+            format!(
+                "{SITE}/rocket-league/{kind}s/{}-{}",
+                self.public_id, self.slug
+            )
+        }
+
+        pub fn thumbnail(&self) -> Option<String> {
+            let url = Url::parse(self.banner_url.as_deref()?).ok()?;
+            (url.scheme() == "https" && url.host_str() == Some("cdn.modifyapp.com"))
+                .then(|| url.to_string())
+        }
+    }
+
+    fn valid_segment(value: &str) -> bool {
+        !value.is_empty()
+            && value.len() <= 150
+            && value
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    }
+
+    fn public_id_from_page(url: &Url, kind: &str) -> Option<String> {
+        if url.scheme() != "https" || url.host_str() != Some("modifyapp.com") {
+            return None;
+        }
+        let mut path = url.path_segments()?;
+        if path.next()? != "rocket-league" || path.next()? != format!("{kind}s") {
+            return None;
+        }
+        let id = path.next()?.split('-').next()?;
+        (path.next().is_none() && valid_segment(id)).then(|| id.to_string())
+    }
+
+    fn allowed_host(url: &Url) -> bool {
+        url.scheme() == "https"
+            && matches!(
+                url.host_str(),
+                Some("modifyapp.com" | "cdn.modifyapp.com" | "cdn.bakkesplugins.com")
+            )
+    }
+
+    fn client() -> Result<&'static Client, String> {
+        static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
+        CLIENT
+            .get_or_init(|| {
+                Client::builder()
+                    .user_agent(WORKSHOP_USER_AGENT)
+                    .timeout(Duration::from_secs(600))
+                    .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                        if attempt.previous().len() < 5 && allowed_host(attempt.url()) {
+                            attempt.follow()
+                        } else {
+                            attempt.error("Unexpected Modify download redirect")
                         }
-                    }
+                    }))
+                    .build()
+                    .map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    // Public API requests are serialized and spaced slightly. A response can also set a
+    // longer cooldown, shared by both browsers and explicit retries.
+    fn request(url: &str, timeout: Duration) -> Result<Response, String> {
+        let mut next = NEXT_REQUEST.lock().map_err(|e| e.to_string())?;
+        if let Some(wait) = next.and_then(|at| at.checked_duration_since(Instant::now())) {
+            if wait > Duration::from_millis(250) {
+                return Err(format!(
+                    "Modify asked us to wait {} seconds before retrying.",
+                    wait.as_secs() + 1
+                ));
+            }
+            std::thread::sleep(wait);
+        }
+        *next = Some(Instant::now() + Duration::from_millis(250));
+        let response = client()?
+            .get(url)
+            .timeout(timeout)
+            .send()
+            .map_err(|e| format!("Modify is not reachable: {e}"))?;
+        let status = response.status();
+        if status.as_u16() == 429
+            || (status.as_u16() == 503
+                && response
+                    .headers()
+                    .contains_key(reqwest::header::RETRY_AFTER))
+        {
+            let wait = retry_delay(response.headers(), SystemTime::now());
+            *next = Instant::now().checked_add(wait);
+            return Err(format!(
+                "Modify asked us to wait {} seconds before retrying.",
+                wait.as_secs()
+            ));
+        }
+        if !status.is_success() {
+            return Err(format!("Modify answered HTTP {}.", status.as_u16()));
+        }
+        Ok(response)
+    }
+
+    fn http_date_secs(date: &str) -> Option<u64> {
+        let fields: Vec<_> = date.split_ascii_whitespace().collect();
+        let [_, day, month, year, time, "GMT"] = fields.as_slice() else {
+            return None;
+        };
+        let year: u64 = year.parse().ok()?;
+        let day: u64 = day.parse().ok()?;
+        if !(1970..=9999).contains(&year) || !(1..=31).contains(&day) {
+            return None;
+        }
+        let month = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ]
+        .iter()
+        .position(|m| m == month)?;
+        let leap_days = |y: u64| y / 4 - y / 100 + y / 400;
+        let feb = 28 + leap_days(year) - leap_days(year - 1);
+        let days = (year - 1970) * 365 + leap_days(year - 1) - leap_days(1969)
+            + [31, feb, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][..month]
+                .iter()
+                .sum::<u64>()
+            + day
+            - 1;
+        let mut parts = time.split(':');
+        let h: u64 = parts.next()?.parse().ok()?;
+        let m: u64 = parts.next()?.parse().ok()?;
+        let s: u64 = parts.next()?.parse().ok()?;
+        (h < 24 && m < 60 && s < 60 && parts.next().is_none())
+            .then(|| days * 86400 + h * 3600 + m * 60 + s)
+    }
+
+    fn retry_delay(headers: &reqwest::header::HeaderMap, now: SystemTime) -> Duration {
+        let seconds = headers
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|h| h.to_str().ok());
+        let delta = seconds.and_then(|s| {
+            s.parse().ok().or_else(|| {
+                let target = http_date_secs(s)?;
+                let baseline = headers
+                    .get(reqwest::header::DATE)
+                    .and_then(|h| http_date_secs(h.to_str().ok()?))
+                    .or_else(|| Some(now.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs()))?;
+                Some(target.saturating_sub(baseline))
+            })
+        });
+        Duration::from_secs(delta.unwrap_or(60).max(1))
+    }
+
+    fn json<T: serde::de::DeserializeOwned>(resp: Response) -> Result<T, String> {
+        let mut body = Vec::new();
+        resp.take(MAX_JSON + 1)
+            .read_to_end(&mut body)
+            .map_err(|e| e.to_string())?;
+        if body.len() as u64 > MAX_JSON {
+            return Err("Modify returned an oversized API response.".into());
+        }
+        serde_json::from_slice(&body)
+            .map_err(|e| format!("Modify returned invalid catalog or release data: {e}"))
+    }
+
+    fn list_with(
+        kind: &str,
+        mut load: impl FnMut(usize) -> Result<Page, String>,
+    ) -> Result<Vec<Listing>, String> {
+        let mut items = Vec::new();
+        let mut seen = HashSet::new();
+        let mut pages = 1;
+        for page_no in 1..=MAX_PAGES {
+            let page = load(page_no)?;
+            if page.page != page_no || page.page_size == 0 || page.items.is_empty() {
+                return Err(format!(
+                    "Modify returned an empty or unexpected {kind} catalog page ({page_no})."
+                ));
+            }
+            if page_no == 1 {
+                pages = page.total.div_ceil(page.page_size).min(MAX_PAGES);
+                if pages == 0 {
+                    return Err(format!("Modify returned an empty {kind} catalog."));
                 }
             }
-        }
-    }
-
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .user_agent(concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) RLSwapper/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    // 1. Fetch Lethamyr API page 1 + remaining pages in parallel
-    let mut leth_items = Vec::new();
-    if let Ok(first) = fetch_lethamyr_catalog_page(1) {
-        let last_p = first.last_page.clamp(1, 50);
-        leth_items.extend(first.items);
-        if last_p > 1 {
-            let pages: Vec<usize> = (2..=last_p).collect();
-            let extra: Vec<Vec<OnlineWorkshopItem>> = pages
-                .into_par_iter()
-                .filter_map(|p| fetch_lethamyr_catalog_page(p).ok().map(|pg| pg.items))
-                .collect();
-            for list in extra {
-                leth_items.extend(list);
+            if page
+                .items
+                .iter()
+                .any(|entry| entry.game != "rocket-league" || entry.content_type != kind)
+            {
+                return Err(format!("Modify returned the wrong catalog for {kind}s."));
+            }
+            let previous = items.len();
+            items.extend(page.items.into_iter().filter(|entry| {
+                valid_segment(&entry.public_id)
+                    && valid_segment(&entry.slug)
+                    && !entry.name.trim().is_empty()
+                    && seen.insert(entry.public_id.clone())
+            }));
+            if items.len() == previous {
+                return Err(format!(
+                    "Modify returned no new {kind}s on catalog page {page_no}."
+                ));
+            }
+            if page_no >= pages {
+                return Ok(items);
             }
         }
+        Ok(items)
     }
 
-    // 2. Fetch BakkesPlugins Maps (all pages + utilities category) in parallel
-    let mut bp_items = Vec::new();
-    if let Ok(resp) = client.get("https://bakkesplugins.com/maps?page=1").send() {
-        if let Ok(html1) = resp.text() {
-            let (max_p, items1) = parse_bakkesplugins_maps_html(&html1);
-            bp_items.extend(items1);
-            let last_bp = max_p.clamp(1, 60);
-            if last_bp > 1 {
-                let pages: Vec<usize> = (2..=last_bp).collect();
-                let extra: Vec<Vec<OnlineWorkshopItem>> = pages
-                    .into_par_iter()
-                    .filter_map(|p| {
-                        let url = format!("https://bakkesplugins.com/maps?page={}", p);
-                        let html = client.get(&url).send().ok()?.text().ok()?;
-                        Some(parse_bakkesplugins_maps_html(&html).1)
-                    })
+    pub fn list(kind: &str) -> Result<Vec<Listing>, String> {
+        list_with(kind, |page| {
+            let url = format!("{SITE}/api/v2/games/rocket-league/mods?type={kind}&pageSize={PAGE_SIZE}&page={page}");
+            json(request(&url, Duration::from_secs(20))?)
+        })
+    }
+
+    fn legacy_redirect_id(response: Response, kind: &str) -> Option<String> {
+        if !response.status().is_redirection() {
+            return None;
+        }
+        let to = response
+            .headers()
+            .get(reqwest::header::LOCATION)?
+            .to_str()
+            .ok()?;
+        public_id_from_page(&Url::parse(to).ok()?, kind)
+    }
+
+    pub fn resolve_legacy_id(kind: &str, id: u32) -> Result<String, String> {
+        let route = if kind == "map" { "maps" } else { "plugin" };
+        let client = Client::builder()
+            .user_agent(WORKSHOP_USER_AGENT)
+            .timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| e.to_string())?;
+        let resp = client
+            .get(format!("https://bakkesplugins.com/{route}/{id}"))
+            .send()
+            .map_err(|e| format!("Could not find the migrated {kind}: {e}"))?;
+        legacy_redirect_id(resp, kind)
+            .ok_or_else(|| format!("This old {kind} link did not resolve on Modify. Refresh the catalog and try again."))
+    }
+
+    pub fn map_id(url: &Url) -> Result<Option<String>, String> {
+        match url.host_str() {
+            Some("modifyapp.com") => public_id_from_page(url, "map").map(Some).ok_or_else(|| {
+                "Invalid Modify map link. Refresh the catalog and try again.".into()
+            }),
+            Some("bakkesplugins.com") if url.path().starts_with("/maps/") => {
+                let legacy = url
+                    .path()
+                    .trim_start_matches("/maps/")
+                    .trim_end_matches('/')
+                    .parse()
+                    .map_err(|_| {
+                        "Invalid old Workshop map link. Refresh the catalog and try again."
+                    })?;
+                resolve_legacy_id("map", legacy).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn select_asset(detail: Detail, kind: &str, id: &str) -> Result<Asset, String> {
+        if detail.public_id != id || detail.game != "rocket-league" || detail.content_type != kind {
+            return Err("Modify returned release data for a different mod.".into());
+        }
+        let release = detail
+            .releases
+            .into_iter()
+            .next()
+            .ok_or("Modify has no published release for this item.")?;
+        release
+            .files
+            .into_iter()
+            .find(|f| f.kind == "binary")
+            .ok_or_else(|| {
+                "Modify has no direct file for the latest release. Open the item on Modify.".into()
+            })
+    }
+
+    pub fn asset(kind: &str, id: &str) -> Result<Asset, String> {
+        if !valid_segment(id) {
+            return Err("Invalid Modify mod ID.".into());
+        }
+        let url = format!("{SITE}/api/v2/mods/{id}");
+        select_asset(json(request(&url, Duration::from_secs(20))?)?, kind, id)
+    }
+
+    fn download_link(asset: &Asset) -> Result<Url, String> {
+        let url = Url::parse(SITE)
+            .unwrap()
+            .join(&asset.download_url)
+            .map_err(|e| e.to_string())?;
+        let file_id = url
+            .path()
+            .strip_prefix("/api/v2/files/")
+            .and_then(|s| s.strip_suffix("/download"));
+        if !allowed_host(&url)
+            || url.host_str() != Some("modifyapp.com")
+            || !file_id.is_some_and(valid_segment)
+        {
+            return Err("Modify returned an unexpected file download link.".into());
+        }
+        Ok(url)
+    }
+
+    pub fn download(asset: &Asset) -> Result<Response, String> {
+        request(download_link(asset)?.as_str(), Duration::from_secs(600))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const MAPS: &str = include_str!("../../underglow-core/src/fixtures/modify-maps.json");
+        const PLUGINS: &str = include_str!("../../underglow-core/src/fixtures/modify-plugins.json");
+
+        #[test]
+        fn catalogs_are_game_scoped_and_follow_pagination() {
+            for (kind, fixture, expected) in
+                [("map", MAPS, "gff6fn2e"), ("plugin", PLUGINS, "d9q7u7cy")]
+            {
+                let mut requests = Vec::new();
+                let items = list_with(kind, |p| {
+                    requests.push(p);
+                    let mut page: Page = serde_json::from_str(fixture).unwrap();
+                    page.items = vec![page.items.swap_remove(p - 1)];
+                    page.page = p;
+                    page.page_size = 1;
+                    page.total = 2;
+                    Ok(page)
+                })
+                .unwrap();
+                assert_eq!(requests, [1, 2]);
+                assert_eq!(items[0].public_id, expected);
+                assert!(items[0].thumbnail().is_some() || kind == "plugin");
+                assert_eq!(
+                    public_id_from_page(&Url::parse(&items[0].page_url(kind)).unwrap(), kind),
+                    Some(expected.into()),
+                );
+            }
+        }
+
+        #[test]
+        fn catalog_rejects_empty_redirect_html_wrong_type_and_failed_later_page() {
+            assert!(list_with("map", |_| serde_json::from_str(
+                r#"{"items":[],"page":1,"pageSize":60,"total":0}"#
+            )
+            .map_err(|e| e.to_string()))
+            .is_err());
+            assert!(serde_json::from_str::<Page>("<html>redirected homepage</html>").is_err());
+            assert!(list_with("map", |_| Ok(serde_json::from_str(PLUGINS).unwrap())).is_err());
+            assert!(list_with("map", |p| {
+                if p == 2 {
+                    return Err("HTTP 503".into());
+                }
+                let mut page: Page = serde_json::from_str(MAPS).unwrap();
+                page.total = page.page_size * 2;
+                Ok(page)
+            })
+            .unwrap_err()
+            .contains("503"));
+        }
+
+        #[test]
+        fn validates_legacy_redirect_target_and_release_file_links() {
+            for bad in [
+                "https://modifyapp.com/?from=bakkesplugins",
+                "https://modifyapp.com/rocket-league/plugins/gff6fn2e-example",
+                "https://modifyapp.com.example.org/rocket-league/maps/gff6fn2e-example",
+            ] {
+                assert!(public_id_from_page(&Url::parse(bad).unwrap(), "map").is_none());
+            }
+            let redirected = Url::parse("https://modifyapp.com/rocket-league/maps/gff6fn2e-air-dribble-warm-up?from=bakkesplugins").unwrap();
+            assert_eq!(
+                public_id_from_page(&redirected, "map").as_deref(),
+                Some("gff6fn2e")
+            );
+            let detail = include_str!("../../underglow-core/src/fixtures/modify-map-release.json");
+            let mut file =
+                select_asset(serde_json::from_str(detail).unwrap(), "map", "gff6fn2e").unwrap();
+            assert_eq!(file.size_bytes, Some(5211956));
+            assert_eq!(
+                download_link(&file).unwrap().as_str(),
+                "https://modifyapp.com/api/v2/files/ip3yq5fpdagw/download"
+            );
+            file.download_url = "//example.org/api/v2/files/ip3yq5fpdagw/download".into();
+            assert!(download_link(&file).is_err());
+            assert!(
+                select_asset(serde_json::from_str(detail).unwrap(), "plugin", "gff6fn2e").is_err()
+            );
+        }
+
+        #[test]
+        fn current_plugin_release_uses_binary_file_and_empty_release_fails() {
+            let detail =
+                include_str!("../../underglow-core/src/fixtures/modify-plugin-release.json");
+            let mut payload: Detail = serde_json::from_str(detail).unwrap();
+            assert_eq!(payload.public_id, "d9q7u7cy");
+            let asset =
+                select_asset(serde_json::from_str(detail).unwrap(), "plugin", "d9q7u7cy").unwrap();
+            assert_eq!(asset.file_name, "MapLoader.zip");
+            assert_eq!(
+                download_link(&asset).unwrap().path(),
+                "/api/v2/files/gwfeyak45tks/download"
+            );
+            payload.releases.clear();
+            assert!(select_asset(payload, "plugin", "d9q7u7cy").is_err());
+        }
+
+        fn http_fixture<T>(response: &str, send: impl FnOnce(&str) -> T) -> T {
+            use std::net::TcpListener;
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/fixture", listener.local_addr().unwrap());
+            std::thread::scope(|s| {
+                s.spawn(move || {
+                    let (mut socket, _) = listener.accept().unwrap();
+                    let mut request = [0; 1024];
+                    socket.read(&mut request).unwrap();
+                    socket.write_all(response.as_bytes()).unwrap();
+                });
+                send(&url)
+            })
+        }
+
+        #[test]
+        fn follows_only_canonical_item_redirects_for_numeric_cache_rows() {
+            let client = Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .unwrap();
+            let redirected = |location| {
+                let wire = format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                http_fixture(&wire, |url| client.get(url).send().unwrap())
+            };
+            assert_eq!(legacy_redirect_id(redirected("https://modifyapp.com/rocket-league/plugins/d9q7u7cy-map-loader?from=bakkesplugins"), "plugin"), Some("d9q7u7cy".into()));
+            assert!(legacy_redirect_id(
+                redirected("https://modifyapp.com/rocket-league/maps/gff6fn2e-air-dribble-warm-up"),
+                "plugin"
+            )
+            .is_none());
+        }
+
+        #[test]
+        fn failed_file_endpoint_and_truncated_body_surface_download_errors() {
+            let missing =
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let err =
+                http_fixture(missing, |url| request(url, Duration::from_secs(3))).unwrap_err();
+            assert!(err.contains("404"));
+            let truncated = "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\n123";
+            let response =
+                http_fixture(truncated, |url| request(url, Duration::from_secs(3))).unwrap();
+            assert!(copy_workshop_download(response, Vec::new(), Some(8), 1024, |_| {}).is_err());
+        }
+
+        #[test]
+        fn honors_both_retry_after_formats() {
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(reqwest::header::RETRY_AFTER, "120".parse().unwrap());
+            assert_eq!(retry_delay(&headers, SystemTime::UNIX_EPOCH).as_secs(), 120);
+            headers.insert(
+                reqwest::header::DATE,
+                "Sat, 19 Dec 2026 15:10:00 GMT".parse().unwrap(),
+            );
+            headers.insert(
+                reqwest::header::RETRY_AFTER,
+                "Sat, 19 Dec 2026 15:11:30 GMT".parse().unwrap(),
+            );
+            assert_eq!(retry_delay(&headers, SystemTime::UNIX_EPOCH).as_secs(), 90);
+        }
+    }
+}
+
+const MAP_CATALOG_TTL: u64 = 24 * 3600;
+const MAP_CACHE_FILE: &str = "_online_catalog_cache_v3.json";
+const LEGACY_MAP_CACHE_FILE: &str = "_online_catalog_cache_v2.json";
+static MAP_CATALOG_REFRESH: Mutex<()> = Mutex::new(());
+
+#[derive(Default, Deserialize, Serialize)]
+struct MapSourceCache {
+    fetched: u64,
+    items: Vec<OnlineWorkshopItem>,
+}
+
+impl MapSourceCache {
+    fn fresh(&self, now: u64) -> bool {
+        !self.items.is_empty()
+            && now.saturating_sub(self.fetched) < MAP_CATALOG_TTL
+            && self.fetched != 0
+    }
+
+    fn refresh(
+        &mut self,
+        label: &str,
+        force: bool,
+        now: u64,
+        fetch: impl FnOnce() -> Result<Vec<OnlineWorkshopItem>, String>,
+    ) -> Option<String> {
+        if !force && self.fresh(now) {
+            return None;
+        }
+        match fetch() {
+            Ok(items) if !items.is_empty() => {
+                self.fetched = now;
+                self.items = items;
+                None
+            }
+            Ok(_) => Some(format!("{label} returned no maps.")),
+            Err(e) => Some(format!("{label}: {e}")),
+        }
+    }
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct MapCatalogCache {
+    modify: MapSourceCache,
+    lethamyr: MapSourceCache,
+    steam: MapSourceCache,
+}
+
+#[derive(Serialize)]
+pub struct WorkshopCatalog {
+    pub items: Vec<OnlineWorkshopItem>,
+    pub stale: bool,
+    pub warning: Option<String>,
+}
+
+fn read_map_cache(root: &Path) -> MapCatalogCache {
+    if let Some(cache) = fs::read(root.join(MAP_CACHE_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+    {
+        return cache;
+    }
+    let old: Vec<OnlineWorkshopItem> = fs::read(root.join(LEGACY_MAP_CACHE_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let mut cache = MapCatalogCache::default();
+    for item in old {
+        match item.source.as_str() {
+            "Lethamyr" => cache.lethamyr.items.push(item),
+            "Steam Workshop" | "Steam Direct" => cache.steam.items.push(item),
+            _ => cache.modify.items.push(item),
+        }
+    }
+    cache
+}
+
+impl MapCatalogCache {
+    fn catalog(self, now: u64, warning: Option<String>) -> WorkshopCatalog {
+        let stale = !self.modify.fresh(now) || !self.lethamyr.fresh(now) || !self.steam.fresh(now);
+        // Keep the existing source preference. A map with a direct mirror wins over Steam.
+        let mut seen = HashSet::new();
+        let items = self
+            .lethamyr
+            .items
+            .into_iter()
+            .chain(self.modify.items)
+            .chain(self.steam.items)
+            .filter(|item| {
+                let key: String = item
+                    .name
+                    .chars()
+                    .filter(char::is_ascii_alphanumeric)
+                    .map(|c| c.to_ascii_lowercase())
                     .collect();
-                for list in extra {
-                    bp_items.extend(list);
-                }
-            }
-        }
-    }
-    if let Ok(resp_u) = client.get("https://bakkesplugins.com/maps?category=utilities").send() {
-        if let Ok(hu) = resp_u.text() {
-            bp_items.extend(parse_bakkesplugins_maps_html(&hu).1);
-        }
-    }
-
-    // 3. Fetch top ~750 Steam Workshop items (provides hundreds more searchable custom maps!)
-    let steam_items = fetch_steam_workshop_catalog_items(&client, 25);
-
-    if leth_items.is_empty() && bp_items.is_empty() && steam_items.is_empty() {
-        return Err("Unable to reach online workshop map catalogs.".into());
-    }
-
-    // 4. Deduplicate cleanly by normalized alphanumeric slug (Lethamyr -> BakkesPlugins -> Steam Workshop)
-    //    so any map hosted on a 1-click direct CDN mirror always wins over Steam-only listings.
-    let mut merged = Vec::with_capacity(leth_items.len() + bp_items.len() + steam_items.len());
-    let mut seen_slugs = HashSet::new();
-    for item in leth_items.into_iter().chain(bp_items.into_iter()).chain(steam_items.into_iter()) {
-        let slug: String = item
-            .name
-            .to_lowercase()
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
+                !key.is_empty() && seen.insert(key)
+            })
             .collect();
-        if slug.is_empty() || !seen_slugs.insert(slug) {
-            continue;
+        WorkshopCatalog {
+            items,
+            stale,
+            warning,
         }
-        merged.push(item);
     }
+}
 
-    if let Ok(json) = serde_json::to_string(&merged) {
-        let _ = fs::write(&cache_path, json);
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+pub fn cached_online_workshop_maps() -> WorkshopCatalog {
+    read_map_cache(&get_workshop_library_dir()).catalog(now_secs(), None)
+}
+
+fn modify_map(entry: modify::Listing) -> OnlineWorkshopItem {
+    let download_url = entry.page_url("map");
+    let thumb_url = entry.thumbnail();
+    let mut item = OnlineWorkshopItem {
+        name: entry.name,
+        short_desc: entry.summary.unwrap_or_default(),
+        download_url,
+        thumb_url,
+        downloads: entry.download_count,
+        likes: 0,
+        rating: entry.rating_average,
+        author: entry.owner.map(|owner| owner.name),
+        source: "Modify".into(),
+        direct_download: entry.payload_kind == "file",
+    };
+    if is_workshop_textures_item(&item) {
+        item.direct_download = false;
     }
-    Ok(merged)
+    item
+}
+
+pub fn fetch_all_online_workshop_maps(force_refresh: bool) -> Result<WorkshopCatalog, String> {
+    let _refresh = MAP_CATALOG_REFRESH.lock().map_err(|e| e.to_string())?;
+    let root = get_workshop_library_dir();
+    let now = now_secs();
+    let mut cache = read_map_cache(&root);
+    let errors = [
+        cache.modify.refresh("Modify", force_refresh, now, || {
+            Ok(modify::list("map")?.into_iter().map(modify_map).collect())
+        }),
+        cache.lethamyr.refresh("Lethamyr", force_refresh, now, || {
+            let first = fetch_lethamyr_catalog_page(1)?;
+            let mut items = first.items;
+            let extra: Result<Vec<_>, _> = (2..=first.last_page.min(50))
+                .into_par_iter()
+                .map(|p| fetch_lethamyr_catalog_page(p).map(|p| p.items))
+                .collect();
+            items.extend(extra?.into_iter().flatten());
+            Ok(items)
+        }),
+        cache
+            .steam
+            .refresh("Steam Workshop", force_refresh, now, || {
+                let client = shared_http_client().ok_or("Failed to initialize HTTP client")?;
+                Ok(fetch_steam_workshop_catalog_items(client, 25))
+            }),
+    ];
+    if let Ok(stage) = WorkshopStage::new(&root) {
+        let staged = stage.path().join(MAP_CACHE_FILE);
+        if serde_json::to_vec(&cache).is_ok_and(|data| fs::write(&staged, data).is_ok()) {
+            let _ = fs::rename(staged, root.join(MAP_CACHE_FILE));
+        }
+    }
+    let warning = errors.into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let result = cache.catalog(now, (!warning.is_empty()).then_some(warning));
+    if result.items.is_empty() {
+        return Err(result
+            .warning
+            .unwrap_or_else(|| "Unable to reach online workshop map catalogs.".into()));
+    }
+    Ok(result)
 }
 
 pub fn thumb_cache_filename(url: &str) -> String {
@@ -1069,6 +1718,8 @@ pub fn thumb_cache_filename(url: &str) -> String {
     format!("{}_{:08x}.png", safe, h as u32)
 }
 
+const MAX_THUMB_BYTES: u64 = 8 * 1024 * 1024;
+
 pub fn fetch_or_cache_thumb(url: &str) -> Option<RgbaImage> {
     let cache_p = get_workshop_thumb_cache_dir().join(thumb_cache_filename(url));
     if cache_p.is_file() {
@@ -1077,8 +1728,19 @@ pub fn fetch_or_cache_thumb(url: &str) -> Option<RgbaImage> {
         }
     }
     let client = shared_http_client()?;
-    let bytes = client.get(url).send().ok()?.bytes().ok()?;
-    let im = image::load_from_memory(&bytes).ok()?.thumbnail(220, 124).to_rgba8();
+    let response = client.get(url).send().ok()?.error_for_status().ok()?;
+    let mut bytes = Vec::new();
+    response
+        .take(MAX_THUMB_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_THUMB_BYTES {
+        return None;
+    }
+    let im = image::load_from_memory(&bytes)
+        .ok()?
+        .thumbnail(220, 124)
+        .to_rgba8();
     let _ = im.save(&cache_p);
     Some(im)
 }
@@ -1156,34 +1818,59 @@ pub fn extract_gdrive_confirm_url(html: &str) -> Option<String> {
 
 /// Downloads a map ZIP/UDK/UPK from `download_url` into a temporary file (automatically following
 /// Google Drive / BakkesPlugins confirmation forms), reporting streaming byte progress, and imports it.
-pub fn download_online_workshop_map_with_progress<F>(
-    item: &OnlineWorkshopItem,
-    mut on_progress: F,
-) -> Result<WorkshopMapEntry, String>
-where
-    F: FnMut(u64, Option<u64>, &str),
-{
-    if !item.direct_download || item.download_url.contains("steamcommunity.com/sharedfiles") {
-        return Err(format!(
-            "'{}' is hosted on Steam Workshop without a direct CDN link. Click 'Steam' to subscribe/download and then 'Import Map'.",
-            item.name
-        ));
+/// Writes a complete response into a private staging file, checking both the declared and actual size.
+pub fn copy_workshop_download(
+    mut source: impl Read,
+    mut output: impl Write,
+    expected: Option<u64>,
+    limit: u64,
+    mut progress: impl FnMut(u64),
+) -> Result<u64, String> {
+    if expected.is_some_and(|len| len > limit) {
+        return Err("The download exceeds the size limit.".into());
     }
-    on_progress(0, None, "Connecting...");
+    let mut buffer = [0; 65536];
+    let mut bytes = 0;
+    loop {
+        let n = source
+            .read(&mut buffer)
+            .map_err(|e| format!("Download read error: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        bytes += n as u64;
+        if bytes > limit {
+            return Err("The download exceeds the size limit.".into());
+        }
+        if expected.is_some_and(|len| bytes > len) {
+            return Err("The download is larger than advertised.".into());
+        }
+        output
+            .write_all(&buffer[..n])
+            .map_err(|e| format!("Could not stage download: {e}"))?;
+        progress(bytes);
+    }
+    if bytes == 0 || expected.is_some_and(|len| bytes != len) {
+        return Err("The download is empty or incomplete.".into());
+    }
+    Ok(bytes)
+}
+
+fn download_from_workshop_mirror(
+    item: &OnlineWorkshopItem,
+    mut on_progress: impl FnMut(u64, Option<u64>, &str),
+) -> Result<
+    (
+        io::Chain<io::Cursor<Vec<u8>>, reqwest::blocking::Response>,
+        Option<u64>,
+    ),
+    String,
+> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(600))
-        .user_agent(concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) RLSwapper/", env!("CARGO_PKG_VERSION")))
+        .user_agent(WORKSHOP_USER_AGENT)
         .build()
         .map_err(|e| e.to_string())?;
-
-    let parse_resp_total = |r: &reqwest::blocking::Response| -> Option<u64> {
-        r.headers()
-            .get(reqwest::header::CONTENT_LENGTH)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .or_else(|| r.content_length())
-            .filter(|&n| n > 0)
-    };
 
     let mut target_url = normalize_workshop_url(&item.download_url);
     let mut resp = client
@@ -1193,7 +1880,7 @@ where
         .error_for_status()
         .map_err(|e| format!("Download HTTP error: {e}"))?;
 
-    let mut total_bytes = parse_resp_total(&resp);
+    let mut total_bytes = resp.content_length();
     let mut ctype = resp
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -1213,8 +1900,7 @@ where
     }
     head_buf.truncate(head_len);
 
-    // Follow up to 2 HTML intermediate hops (e.g. bakkesplugins.com/maps/<id> -> cdn .zip,
-    // or drive.google.com viewer -> virus-scan confirmation URL).
+    // Follow up to two HTML intermediate hops for existing Workshop mirrors.
     for hop in 0..3 {
         let looks_html = ctype.contains("text/html")
             || head_buf.starts_with(b"<!DOCTYPE")
@@ -1231,7 +1917,9 @@ where
         }
         on_progress(0, None, "Resolving download mirror...");
         let mut html_bytes = head_buf.clone();
-        let _ = resp.take(512 * 1024).read_to_end(&mut html_bytes);
+        resp.take(512 * 1024)
+            .read_to_end(&mut html_bytes)
+            .map_err(|e| e.to_string())?;
         let html_str = String::from_utf8_lossy(&html_bytes);
         let next_url = extract_bakkesplugins_download_url(&html_str)
             .or_else(|| extract_gdrive_confirm_url(&html_str));
@@ -1248,7 +1936,7 @@ where
             .map_err(|e| format!("Confirmed download failed: {e}"))?
             .error_for_status()
             .map_err(|e| format!("Confirmed download HTTP error: {e}"))?;
-        total_bytes = parse_resp_total(&resp);
+        total_bytes = resp.content_length();
         ctype = resp
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -1267,69 +1955,75 @@ where
         head_buf.truncate(head_len);
     }
 
-    let tmp_ext = if head_buf.starts_with(b"PK\x03\x04") {
+    Ok((io::Cursor::new(head_buf).chain(resp), total_bytes))
+}
+
+pub fn download_online_workshop_map_with_progress<F>(
+    item: &OnlineWorkshopItem,
+    mut on_progress: F,
+) -> Result<WorkshopMapEntry, String>
+where
+    F: FnMut(u64, Option<u64>, &str),
+{
+    if !item.direct_download || item.download_url.contains("steamcommunity.com/sharedfiles") {
+        return Err(format!(
+            "Open the download page for '{}' and import the map file.",
+            item.name
+        ));
+    }
+    on_progress(0, None, "Connecting...");
+    let url = reqwest::Url::parse(&item.download_url).map_err(|e| e.to_string())?;
+    let id = modify::map_id(&url)?;
+    let root = get_workshop_library_dir();
+    let stage = WorkshopStage::new(&root)?;
+    let temp_path = stage.path().join("download");
+    let mut file = File::create(&temp_path).map_err(|e| e.to_string())?;
+    let (downloaded, total_bytes) = if let Some(id) = id {
+        let asset = modify::asset("map", &id)?;
+        if asset.size_bytes.is_some_and(|size| size > MAX_MAP_DOWNLOAD) {
+            return Err("The map download exceeds the size limit.".into());
+        }
+        let response = modify::download(&asset)?;
+        let total = asset.size_bytes.or_else(|| response.content_length());
+        let n = copy_workshop_download(response, &mut file, total, MAX_MAP_DOWNLOAD, |done| {
+            on_progress(done, total, "Downloading...");
+        })?;
+        (n, total)
+    } else {
+        let (response, total) = download_from_workshop_mirror(item, &mut on_progress)?;
+        let n = copy_workshop_download(response, &mut file, total, MAX_MAP_DOWNLOAD, |done| {
+            on_progress(done, total, "Downloading...");
+        })?;
+        (n, total)
+    };
+    drop(file);
+
+    let mut header = [0u8; 8];
+    File::open(&temp_path)
+        .and_then(|mut f| f.read_exact(&mut header))
+        .map_err(|e| e.to_string())?;
+    let ext = if header.starts_with(b"PK\x03\x04") {
         "zip"
-    } else if head_buf.len() >= 4 && read_u32_le(&head_buf, 0) == PACKAGE_FILE_TAG {
+    } else if read_u32_le(&header, 0) == PACKAGE_FILE_TAG {
         "udk"
-    } else if head_buf.starts_with(b"Rar!") {
-        return Err(format!(
-            "'{}' is packaged as a .RAR archive. Click 'Browser' to extract the .UDK and import it.",
-            item.name
-        ));
-    } else if head_buf.starts_with(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]) {
-        return Err(format!(
-            "'{}' is packaged as a .7Z archive. Click 'Browser' to extract the .UDK and import it.",
-            item.name
-        ));
+    } else if header.starts_with(b"Rar!")
+        || header.starts_with(&[0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])
+    {
+        return Err(format!("'{}' uses a .RAR or .7Z archive. Open its download page, extract the map and import it.", item.name));
     } else {
         return Err("Downloaded file is not a valid .ZIP, .UDK, or .UPK map package.".into());
     };
 
-    let mut downloaded = head_buf.len() as u64;
-    on_progress(downloaded, total_bytes, "Downloading...");
-
-    let tmp_path = get_workshop_library_dir().join(format!("_dl_{}.{}", sanitize_slug(&item.name), tmp_ext));
-    {
-        let mut out_f = File::create(&tmp_path).map_err(|e| e.to_string())?;
-        io::Write::write_all(&mut out_f, &head_buf).map_err(|e| e.to_string())?;
-        let mut buf = [0u8; 65536];
-        loop {
-            match resp.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    io::Write::write_all(&mut out_f, &buf[..n])
-                        .map_err(|e| format!("Stream write failed: {e}"))?;
-                    downloaded += n as u64;
-                    on_progress(downloaded, total_bytes, "Downloading...");
-                }
-                Err(e) => {
-                    let _ = fs::remove_file(&tmp_path);
-                    return Err(format!("Stream download failed: {e}"));
-                }
-            }
-        }
-    }
-
-    on_progress(downloaded, total_bytes, "Extracting & importing map...");
-    let res = import_workshop_file_or_zip(&tmp_path, Some(&item.name), Some(&item.download_url));
-    let _ = fs::remove_file(&tmp_path);
-
-    if let (Ok(mut entry), Some(ref turl)) = (res.as_ref().map(|e| e.clone()), item.thumb_url.as_ref()) {
-        if entry.thumb_file_rel.is_none() {
-            if let Some(th) = fetch_or_cache_thumb(turl) {
-                let tdest = get_workshop_library_dir().join(&entry.id).join("thumb.png");
-                if th.save(&tdest).is_ok() {
-                    entry.thumb_file_rel = Some("thumb.png".into());
-                    let _ = fs::write(
-                        get_workshop_library_dir().join(&entry.id).join("workshop.json"),
-                        serde_json::to_string_pretty(&entry).unwrap(),
-                    );
-                }
-            }
-        }
-        return Ok(entry);
-    }
-    res
+    let archive_path = stage.path().join(format!("map.{ext}"));
+    fs::rename(&temp_path, &archive_path).map_err(|e| e.to_string())?;
+    on_progress(downloaded, total_bytes, "Extracting and importing map...");
+    import_workshop_in(
+        &root,
+        &archive_path,
+        Some(&item.name),
+        Some(&item.download_url),
+        Some(item),
+    )
 }
 
 /// Downloads a map ZIP/UDK/UPK from `download_url` into a temporary file and imports it.
@@ -1365,7 +2059,7 @@ pub fn count_cached_workshop_textures() -> usize {
         .count()
 }
 
-/// Directly downloads the official ~44.5 MB `Workshop Textures` pack (`https://bakkesplugins.com/maps/96` / CDN fallback),
+/// Directly downloads the official ~44.5 MB `Workshop Textures` pack from its original CDN,
 /// caches all `.upk` and `.tfc` files inside `Downloads\RL Swapper\Workshop Textures\`, and installs missing ones
 /// into `cooked_dir`. Returns `(copied_to_cooked, skipped_existing, total_cached)`.
 pub fn download_and_install_workshop_textures_with_progress<F>(
@@ -1387,20 +2081,14 @@ where
     on_progress(0, None, "Resolving Workshop Textures mirror...");
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(600))
-        .user_agent(concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) RLSwapper/", env!("CARGO_PKG_VERSION")))
+        .user_agent(WORKSHOP_USER_AGENT)
         .build()
         .map_err(|e| e.to_string())?;
 
-    let direct_url = client
-        .get(WORKSHOP_TEXTURES_PAGE_URL)
-        .send()
-        .ok()
-        .and_then(|r| r.text().ok())
-        .and_then(|html| extract_bakkesplugins_download_url(&html))
-        .unwrap_or_else(|| WORKSHOP_TEXTURES_CDN_FALLBACK_URL.to_string());
+    let direct_url = WORKSHOP_TEXTURES_CDN_FALLBACK_URL;
 
     let mut resp = client
-        .get(&direct_url)
+        .get(direct_url)
         .send()
         .map_err(|e| format!("Workshop Textures download failed: {e}"))?
         .error_for_status()
@@ -1529,9 +2217,141 @@ mod tests {
             thumb_url: None,
             downloads: 0,
             likes: 0,
+            rating: None,
+            author: None,
             source: "BakkesPlugins".into(),
             direct_download: true,
         };
         assert!(is_workshop_textures_item(&item));
+    }
+
+    #[test]
+    fn legacy_map_cache_survives_failed_or_empty_source_refreshes() {
+        let root = WorkshopStage::new(&std::env::temp_dir()).unwrap();
+        let data = r#"[
+            {"name":"Warm Up","short_desc":"","download_url":"https://bakkesplugins.com/maps/8",
+             "thumb_url":null,"downloads":0,"likes":0,"source":"BakkesPlugins"},
+            {"name":"Leth Map","short_desc":"","download_url":"https://lethamyr.com/example",
+             "thumb_url":null,"downloads":0,"likes":0,"source":"Lethamyr"},
+            {"name":"Steam Map","short_desc":"","download_url":"https://example.com/example.upk",
+             "thumb_url":null,"downloads":0,"likes":0,"source":"Steam Direct"}
+        ]"#;
+        fs::write(root.path().join(LEGACY_MAP_CACHE_FILE), data).unwrap();
+        let now = now_secs();
+        let mut cache = read_map_cache(root.path());
+        assert!(!cache.modify.fresh(now));
+        let warning = cache
+            .modify
+            .refresh("Modify", false, now, || Err("HTTP 429".into()));
+        let catalog = cache.catalog(now, warning);
+        assert!(catalog.stale);
+        assert_eq!(catalog.items.len(), 3);
+        assert!(catalog.warning.unwrap().contains("429"));
+
+        let mut cache = read_map_cache(root.path());
+        assert!(cache
+            .modify
+            .refresh("Modify", true, now, || Ok(Vec::new()))
+            .is_some());
+        assert_eq!(
+            cache.modify.items[0].download_url,
+            "https://bakkesplugins.com/maps/8"
+        );
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../underglow-core/src/fixtures/modify-maps.json"
+        ))
+        .unwrap();
+        let entry = serde_json::from_value(fixture["items"][0].clone()).unwrap();
+        assert!(cache
+            .modify
+            .refresh("Modify", true, now, || Ok(vec![modify_map(entry)]))
+            .is_none());
+        assert!(cache.modify.fresh(now));
+        let map = &cache.modify.items[0];
+        assert_eq!(map.name, "Air Dribble Warm Up");
+        assert_eq!(map.source, "Modify");
+        assert_eq!(
+            map.download_url,
+            "https://modifyapp.com/rocket-league/maps/gff6fn2e-air-dribble-warm-up"
+        );
+        assert!(map.author.is_some() && map.thumb_url.is_some() && map.direct_download);
+        assert_eq!(cache.catalog(now, None).items.len(), 3);
+    }
+
+    #[test]
+    fn complete_download_required_before_publishing() {
+        for (body, expected, limit) in [
+            (&b""[..], None, 4),
+            (&b"short"[..], Some(6), 10),
+            (&b"longer"[..], Some(5), 10),
+            (&b"oversized"[..], None, 4),
+            (&b"abcd"[..], Some(500), 4),
+        ] {
+            assert!(copy_workshop_download(body, Vec::new(), expected, limit, |_| {}).is_err());
+        }
+        let mut bytes = Vec::new();
+        let mut progress = Vec::new();
+        assert_eq!(
+            copy_workshop_download(&b"abcd"[..], &mut bytes, Some(4), 4, |n| progress.push(n))
+                .unwrap(),
+            4
+        );
+        assert_eq!(bytes, b"abcd");
+        assert_eq!(progress, [4]);
+        struct BrokenStream;
+        impl Read for BrokenStream {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("connection reset"))
+            }
+        }
+        assert!(copy_workshop_download(BrokenStream, Vec::new(), None, 8, |_| {}).is_err());
+    }
+
+    #[test]
+    fn broken_map_zip_cannot_replace_an_imported_map() {
+        let stage = WorkshopStage::new(&std::env::temp_dir()).unwrap();
+        let root = stage.path().join("library");
+        let local = stage.path().join("Example.udk");
+        let mut good = [0; 128];
+        good[..4].copy_from_slice(&PACKAGE_FILE_TAG.to_le_bytes());
+        fs::write(&local, good).unwrap();
+        let installed = import_workshop_in(&root, &local, Some("Example"), None, None).unwrap();
+        let existing_path = root.join(&installed.id).join(&installed.map_file_rel);
+        let zip_path = stage.path().join("invalid.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+        zip.start_file("other.udk", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"not a map").unwrap();
+        zip.finish().unwrap();
+        let old_json = fs::read(root.join(&installed.id).join("workshop.json")).unwrap();
+        let item = OnlineWorkshopItem {
+            name: "Example".into(),
+            short_desc: String::new(),
+            download_url: "https://modifyapp.com/rocket-league/maps/gff6fn2e-example".into(),
+            thumb_url: None,
+            downloads: 0,
+            likes: 0,
+            rating: None,
+            author: None,
+            source: "Modify".into(),
+            direct_download: true,
+        };
+        assert!(import_workshop_in(
+            &root,
+            &zip_path,
+            Some("Example"),
+            Some(&item.download_url),
+            Some(&item)
+        )
+        .is_err());
+        assert_eq!(fs::read(&existing_path).unwrap(), good);
+        fs::write(&local, b"bad local replacement").unwrap();
+        assert!(import_workshop_in(&root, &local, Some("Example"), None, None).is_err());
+        assert_eq!(fs::read(&existing_path).unwrap(), good);
+        assert_eq!(
+            fs::read(root.join(&installed.id).join("workshop.json")).unwrap(),
+            old_json
+        );
+        assert_eq!(fs::read_dir(root).unwrap().count(), 1);
     }
 }

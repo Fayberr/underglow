@@ -1,15 +1,16 @@
 //! BakkesMod: finding it, listing plugins, switching them on and off through `plugins.cfg`,
-//! and installing from BakkesPlugins.com.
+//! and installing from Modify or local archives.
 
 use crate::util::{now_secs, read_json, safe_relative, write_atomic, write_json};
+use rl_swapper::workshop::{copy_workshop_download, modify, safe_archive_component, WorkshopStage};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
-use std::fs;
-use std::io::Read;
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-const SITE: &str = "https://bakkesplugins.com";
-const CDN: &str = "https://cdn.bakkesplugins.com/uploads/";
 const MAX_ZIP: u64 = 200 * 1024 * 1024;
 const CATALOG_TTL_SECS: u64 = 6 * 3600;
 
@@ -177,58 +178,233 @@ pub fn uninstall_in(root: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Extracts a plugin archive into the BakkesMod folder and enables every DLL it contains.
-/// Only `plugins/`, `data/` and `cfg/` (non-root cfg files) are written.
+/// Extracts an archive privately, validates it, then publishes each file by rename.
 pub fn install_zip_in(root: &Path, zip_bytes: &[u8]) -> Result<Vec<String>, String> {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes))
-        .map_err(|_| "The download is not a plugin archive".to_string())?;
-    let mut dlls = Vec::new();
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        if entry.is_dir() {
-            continue;
-        }
-        let Some(rel) = entry.name().ok().and_then(|n| safe_relative(&n)) else { continue };
-        let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
-        let allowed = matches!(first.as_deref(), Some("plugins") | Some("data"))
-            || (first.as_deref() == Some("cfg") && rel.components().count() > 2);
-        if !allowed {
-            continue;
-        }
-        if entry.size() > MAX_ZIP {
-            return Err("The plugin archive contains an oversized file".into());
-        }
-        let mut buf = Vec::new();
-        entry.by_ref().take(MAX_ZIP).read_to_end(&mut buf).map_err(|e| e.to_string())?;
-        let dest = root.join(&rel);
-        let is_settings = rel.extension().and_then(|x| x.to_str()) == Some("set");
-        if is_settings && dest.exists() {
-            continue; // keep the player's own plugin settings
-        }
-        write_atomic(&dest, &buf).map_err(|e| {
-            format!("{e}. If Rocket League is running with BakkesMod, close it and try again.")
-        })?;
-        if rel.parent().map_or(false, |p| p == Path::new("plugins"))
-            && rel.extension().and_then(|x| x.to_str()).map_or(false, |x| x.eq_ignore_ascii_case("dll"))
-        {
-            dlls.push(rel.file_stem().unwrap_or_default().to_string_lossy().to_string());
-        }
+    if zip_bytes.len() as u64 > MAX_ZIP {
+        return Err("The plugin archive exceeds the size limit.".into());
     }
-    if dlls.is_empty() {
-        return Err("The archive has no plugin DLL in a plugins folder".into());
-    }
-    for d in &dlls {
-        set_enabled_in(root, d, true)?;
-    }
-    Ok(dlls)
+    install_archive(root, io::Cursor::new(zip_bytes))
 }
 
-// ── BakkesPlugins.com catalog ───────────────────────────────────────────────
+pub fn install_zip_file_in(root: &Path, path: &Path) -> Result<Vec<String>, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_ZIP {
+        return Err("The plugin archive exceeds the size limit.".into());
+    }
+    install_archive(root, file)
+}
+
+fn allowed_plugin_path(rel: &Path) -> bool {
+    let parts: Vec<_> = rel.iter().filter_map(|p| p.to_str()).collect();
+    let first = parts.first().map(|p| p.to_ascii_lowercase());
+    let allowed = matches!(first.as_deref(), Some("plugins" | "data")) && parts.len() >= 2
+        || first.as_deref() == Some("cfg") && parts.len() >= 3;
+    allowed && parts.into_iter().all(safe_archive_component)
+}
+
+fn check_dll(path: &Path) -> Result<(), String> {
+    let mut dll = File::open(path).map_err(|e| e.to_string())?;
+    let mut dos = [0; 64];
+    let mut pe = [0; 24];
+    let ok = dll.read_exact(&mut dos).is_ok() && dos.starts_with(b"MZ") && {
+        let offset = u32::from_le_bytes(dos[60..64].try_into().unwrap());
+        offset >= 64
+            && dll.seek(SeekFrom::Start(u64::from(offset))).is_ok()
+            && dll.read_exact(&mut pe).is_ok()
+            && pe.starts_with(b"PE\0\0")
+            && u16::from_le_bytes([pe[22], pe[23]]) & 0x2000 != 0
+    };
+    if !ok {
+        return Err(format!(
+            "{} is not a valid Windows DLL.",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct StagedPlugin {
+    files: Vec<PathBuf>,
+    dlls: Vec<String>,
+}
+
+fn stage_plugin_archive(src: impl Read + Seek, stage: &Path) -> Result<StagedPlugin, String> {
+    let mut zip = zip::ZipArchive::new(src)
+        .map_err(|_| "The download is not a plugin archive".to_string())?;
+    let mut staged = StagedPlugin::default();
+    let mut seen = BTreeSet::new();
+    let mut remaining = MAX_ZIP;
+    for i in 0..zip.len() {
+        let entry = zip.by_index(i).map_err(|e| e.to_string())?;
+        if !entry.is_file() || entry.is_symlink() {
+            continue;
+        }
+        let Some(rel) = entry.name().ok().and_then(|n| safe_relative(&n)) else {
+            continue;
+        };
+        if !allowed_plugin_path(&rel) {
+            continue;
+        }
+        if !seen.insert(rel.to_string_lossy().to_ascii_lowercase()) {
+            return Err("The plugin archive contains duplicate file names.".into());
+        }
+        let expected = entry.size();
+        if expected > remaining {
+            return Err("The extracted plugin archive exceeds the size limit.".into());
+        }
+        let mut parts = rel.iter();
+        let top = parts
+            .next()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        let rel = PathBuf::from(&top).join(parts.as_path());
+        let target = stage.join(&rel);
+        fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
+        let mut out = File::create(&target).map_err(|e| e.to_string())?;
+        let count =
+            io::copy(&mut entry.take(remaining + 1), &mut out).map_err(|e| e.to_string())?;
+        drop(out);
+        if count != expected {
+            return Err("The plugin archive contains an incomplete file.".into());
+        }
+        remaining -= count;
+        if top == "plugins"
+            && rel.iter().count() == 2
+            && rel
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("dll"))
+        {
+            check_dll(&target)?;
+            let name = rel.file_stem().unwrap_or_default().to_string_lossy();
+            if name.is_empty() || name.contains(';') || name.contains(char::is_whitespace) {
+                return Err("The plugin DLL name cannot be loaded by BakkesMod.".into());
+            }
+            staged.dlls.push(name.into_owned());
+        }
+        staged.files.push(rel);
+    }
+    if staged.dlls.is_empty() {
+        return Err("The archive has no plugin DLL in a plugins folder".into());
+    }
+    Ok(staged)
+}
+
+static PLUGIN_PUBLISH: Mutex<()> = Mutex::new(());
+
+fn check_install_target(root: &Path, rel: &Path) -> Result<bool, String> {
+    let mut path = root.to_path_buf();
+    let mut parts = rel.iter().peekable();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        match fs::symlink_metadata(&path) {
+            Ok(meta)
+                if !meta.file_type().is_symlink() && parts.peek().is_some() && meta.is_dir() => {}
+            Ok(meta)
+                if !meta.file_type().is_symlink() && parts.peek().is_none() && meta.is_file() =>
+            {
+                return Ok(true)
+            }
+            Ok(_) => {
+                return Err(format!(
+                    "Invalid BakkesMod install path: {}",
+                    path.display()
+                ))
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(false)
+}
+
+fn install_archive(root: &Path, src: impl Read + Seek) -> Result<Vec<String>, String> {
+    let stage = WorkshopStage::new(root)?;
+    let incoming = stage.path().join("incoming");
+    let backups = stage.path().join("previous");
+    let mut plugin = stage_plugin_archive(src, &incoming)?;
+    let _guard = PLUGIN_PUBLISH.lock().map_err(|e| e.to_string())?;
+    let cfg_rel = PathBuf::from("cfg").join("plugins.cfg");
+    let cfg_exists = check_install_target(root, &cfg_rel)?;
+    let old_cfg = if cfg_exists {
+        fs::read_to_string(root.join(&cfg_rel)).map_err(|e| e.to_string())?
+    } else {
+        String::new()
+    };
+
+    let mut cfg = old_cfg.clone();
+    let installed = list_installed_in(root);
+    for name in &plugin.dlls {
+        if !installed.iter().any(|p| p.name.eq_ignore_ascii_case(name)) {
+            cfg = set_enabled_in_cfg(&cfg, name, true);
+        }
+    }
+
+    let mut publish = Vec::new();
+    for rel in plugin.files.drain(..) {
+        let exists = check_install_target(root, &rel)?;
+        let is_user_config = rel.starts_with("cfg")
+            || rel.starts_with("plugins/settings")
+            || rel
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("set"));
+        if !exists || !is_user_config {
+            publish.push((rel, exists));
+        }
+    }
+    if !cfg_exists || cfg != old_cfg {
+        fs::create_dir_all(incoming.join("cfg")).map_err(|e| e.to_string())?;
+        fs::write(incoming.join(&cfg_rel), cfg).map_err(|e| e.to_string())?;
+        publish.push((cfg_rel, cfg_exists));
+    }
+
+    // Prepare all parents and backups before replacing any installed file. Publish plugins.cfg
+    // last. A failed rename rolls back the files published so far.
+    fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
+    for (i, (rel, exists)) in publish.iter().enumerate() {
+        let dest = root.join(rel);
+        fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+        if *exists {
+            fs::copy(&dest, backups.join(i.to_string())).map_err(|e| e.to_string())?;
+        }
+    }
+    for (i, (rel, _)) in publish.iter().enumerate() {
+        if let Err(e) = fs::rename(incoming.join(rel), root.join(rel)) {
+            let mut failed = Vec::new();
+            for (prev, (rel, existed)) in publish[..i].iter().enumerate().rev() {
+                let dest = root.join(rel);
+                let result = if *existed {
+                    fs::rename(backups.join(prev.to_string()), &dest)
+                } else {
+                    fs::remove_file(&dest)
+                };
+                if result.is_err() {
+                    failed.push(rel.display().to_string());
+                }
+            }
+            if !failed.is_empty() {
+                std::mem::forget(stage);
+                return Err(format!(
+                    "Could not restore {}. The backups are in {}.",
+                    failed.join(", "),
+                    backups.display()
+                ));
+            }
+            return Err(format!(
+                "Could not install {} ({e}). Close Rocket League and BakkesMod, then try again.",
+                rel.display()
+            ));
+        }
+    }
+    Ok(plugin.dlls)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OnlinePlugin {
-    pub id: u32,
+    #[serde(deserialize_with = "plugin_id")]
+    pub id: String,
     pub title: String,
     pub author: String,
     pub version: String,
@@ -237,118 +413,31 @@ pub struct OnlinePlugin {
     pub thumb: Option<String>,
     pub downloads: String,
     pub updated: String,
+    pub page_url: Option<String>,
+    #[serde(default = "yes")]
+    pub direct_download: bool,
 }
 
-fn decode_entities(s: &str) -> String {
-    s.replace("<!-- -->", "")
-        .replace("&amp;", "&")
-        .replace("&#x27;", "'")
-        .replace("&#39;", "'")
-        .replace("&quot;", "\"")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&nbsp;", " ")
+fn yes() -> bool {
+    true
 }
 
-fn strip_tags(s: &str) -> String {
-    let mut out = String::new();
-    let mut depth = 0;
-    for c in s.chars() {
-        match c {
-            '<' => depth += 1,
-            '>' if depth > 0 => depth -= 1,
-            _ if depth == 0 => out.push(c),
-            _ => {}
-        }
+fn plugin_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Id {
+        Public(String),
+        Legacy(u32),
     }
-    decode_entities(&out).trim().to_string()
+    Ok(match Id::deserialize(d)? {
+        Id::Public(id) => id,
+        Id::Legacy(id) => id.to_string(),
+    })
 }
 
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let i = s.find(start)? + start.len();
-    let j = s[i..].find(end)? + i;
-    Some(&s[i..j])
-}
-
-/// Parses one listing page. Returns the cards and the number of pages.
-pub fn parse_listing(html: &str) -> (Vec<OnlinePlugin>, usize) {
-    let pages = between(html, "Page <!-- -->", ")")
-        .and_then(|s| s.split("of <!-- -->").nth(1))
-        .and_then(|s| s.split("<!--").next())
-        .and_then(|s| s.trim().parse::<usize>().ok())
-        .unwrap_or(1);
-    let mut out = Vec::new();
-    let marker = "<a href=\"/plugin/";
-    let mut rest = html;
-    while let Some(i) = rest.find(marker) {
-        let after = &rest[i + marker.len()..];
-        let end = after.find("</a>").unwrap_or(after.len());
-        let card = &after[..end];
-        rest = &after[end..];
-        let Some(id) = card.split('"').next().and_then(|s| s.parse::<u32>().ok()) else { continue };
-        let Some(title_raw) = between(card, "<h2", "</h2>") else { continue };
-        let title = strip_tags(&format!("<h2{title_raw}"));
-        let thumb = between(card, "src=\"", "\"").filter(|u| u.starts_with("https://")).map(str::to_string);
-        let rating = between(card, "title=\"", " out of 5\"").and_then(|r| r.parse::<f32>().ok());
-        let version = card
-            .find("backdrop-blur-sm\">v")
-            .map(|k| &card[k + "backdrop-blur-sm\">".len()..])
-            .and_then(|s| s.split('<').next())
-            .map(|s| s.trim().to_string())
-            .unwrap_or_default();
-        let author = card
-            .find("truncate text-sm font-medium\" title=\"")
-            .map(|k| &card[k + "truncate text-sm font-medium\" title=\"".len()..])
-            .and_then(|s| s.split('"').next())
-            .map(decode_entities)
-            .unwrap_or_default();
-        let description = between(card, "line-clamp-3", "</p>")
-            .map(|s| strip_tags(&format!("<p{s}")))
-            .unwrap_or_default();
-        let downloads = card
-            .find(" downloads</span>")
-            .map(|k| {
-                let head = &card[..k];
-                let seg = head.rsplit("</svg>").next().unwrap_or("");
-                strip_tags(seg)
-            })
-            .unwrap_or_default();
-        let updated = between(card, "Updated <!-- -->", "<").unwrap_or("").trim().to_string();
-        out.push(OnlinePlugin { id, title, author, version, rating, description, thumb, downloads, updated });
-    }
-    (out, pages)
-}
-
-/// Finds the plugin archive link on a plugin's page.
-pub fn parse_download_url(html: &str) -> Option<String> {
-    let mut rest = html;
-    while let Some(i) = rest.find(CDN) {
-        let tail = &rest[i..];
-        let end = tail.find(|c: char| c == '"' || c == '\\' || c == '\'' || c.is_whitespace()).unwrap_or(tail.len());
-        let url = &tail[..end];
-        if url.to_lowercase().ends_with(".zip") {
-            return Some(url.to_string());
-        }
-        rest = &tail[end..];
-    }
-    None
-}
-
-fn client() -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
-        .user_agent("Underglow/0.1 (Rocket League customizer)")
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|e| e.to_string())
-}
-
-fn get_text(c: &reqwest::blocking::Client, url: &str) -> Result<String, String> {
-    let r = c.get(url).send().map_err(|e| format!("BakkesPlugins is not reachable: {e}"))?;
-    if !r.status().is_success() {
-        return Err(format!("BakkesPlugins answered {}", r.status()));
-    }
-    r.text().map_err(|e| e.to_string())
-}
+const PLUGIN_CACHE_FILE: &str = "modify-plugins-catalog.json";
+const LEGACY_PLUGIN_CACHE_FILE: &str = "bakkesplugins-catalog.json";
+static CATALOG_REFRESH: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize, Deserialize)]
 struct CatalogCache {
@@ -356,77 +445,109 @@ struct CatalogCache {
     plugins: Vec<OnlinePlugin>,
 }
 
-/// The saved catalog, however old, and whether it is due for a refresh. Shown at once while a fresh one loads.
+fn catalog_in(root: &Path, now: u64) -> Option<(Vec<OnlinePlugin>, bool)> {
+    let new =
+        read_json::<CatalogCache>(&root.join(PLUGIN_CACHE_FILE)).filter(|c| !c.plugins.is_empty());
+    if let Some(c) = new {
+        let stale = now.saturating_sub(c.fetched) >= CATALOG_TTL_SECS;
+        return Some((c.plugins, stale));
+    }
+    let old = read_json::<CatalogCache>(&root.join(LEGACY_PLUGIN_CACHE_FILE))?;
+    (!old.plugins.is_empty()).then_some((old.plugins, true))
+}
+
+/// Kept available to the browser on failed refreshes, including pre-migration catalogs.
 pub fn cached_catalog() -> Option<(Vec<OnlinePlugin>, bool)> {
-    let c = read_json::<CatalogCache>(&crate::paths::root().join("bakkesplugins-catalog.json"))?;
-    (!c.plugins.is_empty()).then(|| {
-        let stale = now_secs().saturating_sub(c.fetched) >= CATALOG_TTL_SECS;
-        (c.plugins, stale)
+    catalog_in(&crate::paths::root(), now_secs())
+}
+
+fn modify_plugin(entry: modify::Listing) -> OnlinePlugin {
+    let page_url = Some(entry.page_url("plugin"));
+    let thumb = entry.thumbnail();
+    OnlinePlugin {
+        id: entry.public_id,
+        title: entry.name,
+        author: entry.owner.map(|o| o.name).unwrap_or_default(),
+        version: String::new(),
+        rating: entry.rating_average,
+        description: entry.summary.unwrap_or_default(),
+        thumb,
+        downloads: entry.download_count.to_string(),
+        updated: entry
+            .updated_at
+            .and_then(|date| date.split('T').next().map(str::to_string))
+            .unwrap_or_default(),
+        page_url,
+        direct_download: entry.payload_kind == "file",
+    }
+}
+
+fn fetch_catalog_in(
+    root: &Path,
+    force: bool,
+    fetch: impl FnOnce() -> Result<Vec<OnlinePlugin>, String>,
+) -> Result<Vec<OnlinePlugin>, String> {
+    if !force {
+        if let Some((plugins, false)) = catalog_in(root, now_secs()) {
+            return Ok(plugins);
+        }
+    }
+    let plugins = fetch()?;
+    if plugins.is_empty() {
+        return Err("Modify returned an empty plugin catalog.".into());
+    }
+    let _ = write_json(
+        &root.join(PLUGIN_CACHE_FILE),
+        &CatalogCache {
+            fetched: now_secs(),
+            plugins: plugins.clone(),
+        },
+    );
+    Ok(plugins)
+}
+
+pub fn fetch_catalog(force: bool) -> Result<Vec<OnlinePlugin>, String> {
+    let _guard = CATALOG_REFRESH.lock().map_err(|e| e.to_string())?;
+    fetch_catalog_in(&crate::paths::root(), force, || {
+        Ok(modify::list("plugin")?
+            .into_iter()
+            .map(modify_plugin)
+            .collect())
     })
 }
 
-/// The full plugin catalog, cached for six hours.
-pub fn fetch_catalog(force: bool) -> Result<Vec<OnlinePlugin>, String> {
-    let cache_file = crate::paths::root().join("bakkesplugins-catalog.json");
-    if !force {
-        if let Some(c) = read_json::<CatalogCache>(&cache_file) {
-            if now_secs().saturating_sub(c.fetched) < CATALOG_TTL_SECS && !c.plugins.is_empty() {
-                return Ok(c.plugins);
-            }
+/// Resolves the latest release at install time, including old numeric BakkesPlugins IDs.
+pub fn install_online_in(root: &Path, id: &str) -> Result<Vec<String>, String> {
+    // Current public IDs are eight characters, including the possibility of all digits.
+    let public_id = match id.parse::<u32>().ok().filter(|_| id.len() < 8) {
+        Some(legacy) => modify::resolve_legacy_id("plugin", legacy)?,
+        None => id.to_string(),
+    };
+    let asset = modify::asset("plugin", &public_id)?;
+    if !asset.file_name.to_ascii_lowercase().ends_with(".zip") {
+        return Err(
+            "This release has no plugin ZIP. Open the plugin on Modify for other install options."
+                .into(),
+        );
+    }
+    if asset.size_bytes.is_some_and(|size| size > MAX_ZIP) {
+        return Err("The plugin download exceeds the size limit.".into());
+    }
+    let stage = WorkshopStage::new(root)?;
+    let archive_path = stage.path().join("plugin.zip");
+    let file = File::create(&archive_path).map_err(|e| e.to_string())?;
+    let response = modify::download(&asset)?;
+    let expected = asset.size_bytes.or_else(|| response.content_length());
+    copy_workshop_download(response, file, expected, MAX_ZIP, |_| {})?;
+    if let Some(expected) = asset.sha256.filter(|sha| !sha.is_empty()) {
+        let mut file = File::open(&archive_path).map_err(|e| e.to_string())?;
+        let mut digest = Sha256::new();
+        io::copy(&mut file, &mut digest).map_err(|e| e.to_string())?;
+        if !hex::encode(digest.finalize()).eq_ignore_ascii_case(&expected) {
+            return Err("The plugin download failed its checksum.".into());
         }
     }
-    let c = client()?;
-    let first = get_text(&c, &format!("{SITE}/plugins?page=1"))?;
-    let (mut all, pages) = parse_listing(&first);
-    // The other pages a few at a time: one after another took several seconds.
-    let rest: Vec<usize> = (2..=pages.min(60)).collect();
-    let fetched: Vec<Vec<OnlinePlugin>> = std::thread::scope(|s| {
-        rest.chunks(rest.len().div_ceil(6).max(1))
-            .map(|chunk| {
-                let c = &c;
-                s.spawn(move || {
-                    let mut got = Vec::new();
-                    for page in chunk {
-                        match get_text(c, &format!("{SITE}/plugins?page={page}")) {
-                            Ok(html) => got.push((*page, parse_listing(&html).0)),
-                            Err(_) => break,
-                        }
-                    }
-                    got
-                })
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
-            .collect::<std::collections::BTreeMap<usize, Vec<OnlinePlugin>>>()
-            .into_values()
-            .collect()
-    });
-    for cards in fetched {
-        all.extend(cards);
-    }
-    let mut seen = BTreeSet::new();
-    all.retain(|p| seen.insert(p.id));
-    if all.is_empty() {
-        return Err("BakkesPlugins returned no plugins. The site layout may have changed.".into());
-    }
-    let _ = write_json(&cache_file, &CatalogCache { fetched: now_secs(), plugins: all.clone() });
-    Ok(all)
-}
-
-/// Downloads and installs a plugin. Returns the DLL names it enabled.
-pub fn install_online_in(root: &Path, id: u32) -> Result<Vec<String>, String> {
-    let c = client()?;
-    let page = get_text(&c, &format!("{SITE}/plugin/{id}"))?;
-    let url = parse_download_url(&page)
-        .ok_or("This plugin has no direct download. Use Open in BakkesMod instead.")?;
-    let r = c.get(&url).send().map_err(|e| e.to_string())?;
-    if !r.status().is_success() {
-        return Err(format!("Download failed ({})", r.status()));
-    }
-    let mut bytes = Vec::new();
-    r.take(MAX_ZIP).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    install_zip_in(root, &bytes)
+    install_zip_file_in(root, &archive_path)
 }
 
 #[cfg(test)]
@@ -449,25 +570,34 @@ mod tests {
         assert_eq!(twice.matches("plugin load acplugin").count(), 1);
     }
 
-    fn plugin_zip() -> Vec<u8> {
-        let mut buf = Vec::new();
-        {
-            let mut z = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
-            let o = zip::write::SimpleFileOptions::default();
-            for (n, d) in [
-                ("plugins/ACPlugin.dll", &b"MZ"[..]),
-                ("plugins/settings/ACPlugin.set", b"new settings"),
-                ("data/acplugin/logo.tga", b"tga"),
-                ("../escape.dll", b"bad"),
-                ("cfg/plugins.cfg", b"plugin load evil"),
-                ("readme.txt", b"hi"),
-            ] {
-                z.start_file(n, o).unwrap();
-                z.write_all(d).unwrap();
-            }
-            z.finish().unwrap();
+    fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        for (name, data) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(data).unwrap();
         }
-        buf
+        zip.finish().unwrap().into_inner()
+    }
+
+    fn fake_dll() -> [u8; 88] {
+        let mut dll = [0; 88];
+        dll[..2].copy_from_slice(b"MZ");
+        dll[60] = 64;
+        dll[64..68].copy_from_slice(b"PE\0\0");
+        dll[87] = 0x20;
+        dll
+    }
+
+    fn plugin_zip() -> Vec<u8> {
+        make_zip(&[
+            ("plugins/ACPlugin.dll", &fake_dll()),
+            ("plugins/settings/ACPlugin.set", b"new settings"),
+            ("data/acplugin/logo.tga", b"tga"),
+            ("../escape.dll", b"bad"),
+            ("cfg/plugins.cfg", b"plugin load evil"),
+            ("readme.txt", b"hi"),
+        ])
     }
 
     #[test]
@@ -501,26 +631,120 @@ mod tests {
     }
 
     #[test]
-    fn parses_real_listing_page() {
-        let html = include_str!("fixtures/bakkesplugins-list.response.txt");
-        let (cards, pages) = parse_listing(html);
-        assert_eq!(pages, 25);
-        let ac = cards.iter().find(|c| c.id == 108).expect("AlphaConsole card");
-        assert_eq!(ac.title, "AlphaConsole for BakkesMod");
-        assert_eq!(ac.author, "glhglh");
-        assert_eq!(ac.version, "v2.0.13");
-        assert_eq!(ac.rating, Some(4.2));
-        assert!(ac.thumb.as_deref().unwrap().starts_with("https://cdn.bakkesplugins.com/"));
-        let pred = cards.iter().find(|c| c.id == 117).expect("Predictdator card");
-        assert!(pred.description.contains("ball path"));
-        assert_eq!(pred.downloads, "512.1K");
-        assert_eq!(pred.updated, "11/8/2022");
+    fn reinstall_preserves_disabled_state_and_settings() {
+        let root = tempfile::tempdir().unwrap();
+        install_zip_in(root.path(), &plugin_zip()).unwrap();
+        set_enabled_in(root.path(), "ACPlugin", false).unwrap();
+        fs::write(
+            root.path().join("plugins/settings/ACPlugin.set"),
+            "my settings",
+        )
+        .unwrap();
+        install_zip_in(root.path(), &plugin_zip()).unwrap();
+        assert_eq!(
+            fs::read(root.path().join("plugins/settings/ACPlugin.set")).unwrap(),
+            b"my settings"
+        );
+        assert!(!list_installed_in(root.path())[0].enabled);
     }
 
     #[test]
-    fn finds_zip_link() {
-        let html = r#"<a href="https://cdn.bakkesplugins.com/uploads/x.jpeg">i</a> "downloadUrl":"https://cdn.bakkesplugins.com/uploads/53da-acplugin.zip\"}"#;
-        assert_eq!(parse_download_url(html).unwrap(), "https://cdn.bakkesplugins.com/uploads/53da-acplugin.zip");
-        assert!(parse_download_url("nothing").is_none());
+    fn failed_install_never_changes_existing_files_or_settings() {
+        let root = tempfile::tempdir().unwrap();
+        install_zip_in(root.path(), &plugin_zip()).unwrap();
+        let data = root.path().join("data/acplugin/logo.tga");
+        let cfg = root.path().join("cfg/plugins.cfg");
+        let prior_cfg = fs::read(&cfg).unwrap();
+        let valid = plugin_zip();
+        let bad_archives = [
+            make_zip(&[("data/acplugin/logo.tga", b"replace")]),
+            make_zip(&[
+                ("data/acplugin/logo.tga", b"replace"),
+                ("plugins/ACPlugin.dll", b"invalid"),
+            ]),
+            make_zip(&[
+                ("plugins/ACPlugin.dll", &fake_dll()),
+                ("plugins/ACPLUGIN.DLL", &fake_dll()),
+            ]),
+            valid[..valid.len() - 24].to_vec(),
+            b"<html>not an archive</html>".to_vec(),
+        ];
+        for archive in bad_archives {
+            assert!(install_zip_in(root.path(), &archive).is_err());
+            assert_eq!(fs::read(&data).unwrap(), b"tga");
+            assert_eq!(fs::read(&cfg).unwrap(), prior_cfg);
+            assert_eq!(
+                fs::read(root.path().join("plugins/ACPlugin.dll")).unwrap(),
+                fake_dll()
+            );
+        }
+
+        fs::write(root.path().join("data/blocker"), b"existing file").unwrap();
+        let archive = make_zip(&[
+            ("plugins/other.dll", &fake_dll()),
+            ("data/blocker/unreachable.txt", b"invalid path"),
+        ]);
+        assert!(install_zip_in(root.path(), &archive).is_err());
+        assert!(!root.path().join("plugins/other.dll").exists());
+    }
+
+    #[test]
+    fn old_numeric_catalog_is_stale_and_survives_failed_or_empty_refresh() {
+        let temp = tempfile::tempdir().unwrap();
+        let legacy = temp.path().join(LEGACY_PLUGIN_CACHE_FILE);
+        fs::write(
+            &legacy,
+            format!(
+                r#"{{"fetched":{},"plugins":[{{"id":187,
+            "title":"Map Loader","author":"Test","version":"v1.0.1","rating":null,
+            "description":"","thumb":null,"downloads":"123","updated":""}}]}}"#,
+                now_secs()
+            ),
+        )
+        .unwrap();
+        let (old, stale) = catalog_in(temp.path(), now_secs()).unwrap();
+        assert!(stale);
+        assert_eq!(old[0].id, "187");
+        assert!(old[0].direct_download && old[0].page_url.is_none());
+
+        assert!(fetch_catalog_in(temp.path(), false, || Err("HTTP 429".into())).is_err());
+        assert!(fetch_catalog_in(temp.path(), true, || Ok(Vec::new())).is_err());
+        assert_eq!(catalog_in(temp.path(), now_secs()).unwrap(), (old, true));
+
+        let mut fixture: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/modify-plugins.json")).unwrap();
+        let card = modify_plugin(serde_json::from_value(fixture["items"][0].take()).unwrap());
+        assert_eq!(card.id, "d9q7u7cy");
+        assert_eq!(card.title, "Map Loader");
+        assert!(card
+            .page_url
+            .as_deref()
+            .unwrap()
+            .ends_with("/d9q7u7cy-map-loader"));
+        assert!(card
+            .thumb
+            .as_deref()
+            .unwrap()
+            .starts_with("https://cdn.modifyapp.com/"));
+        fixture["items"][1]["bannerUrl"] = serde_json::Value::Null;
+        let missing_thumb =
+            modify_plugin(serde_json::from_value(fixture["items"][1].take()).unwrap());
+        assert!(missing_thumb.thumb.is_none());
+        let installed_catalog =
+            fetch_catalog_in(temp.path(), true, || Ok(vec![card.clone()])).unwrap();
+        assert_eq!(installed_catalog, [card]);
+        assert_eq!(
+            catalog_in(temp.path(), now_secs()).unwrap(),
+            (installed_catalog.clone(), false)
+        );
+        assert_eq!(
+            fetch_catalog_in(temp.path(), false, || panic!("read fresh cache")).unwrap(),
+            installed_catalog
+        );
+        assert!(
+            catalog_in(temp.path(), now_secs() + CATALOG_TTL_SECS)
+                .unwrap()
+                .1
+        );
     }
 }

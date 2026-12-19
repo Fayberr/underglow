@@ -1,0 +1,42 @@
+{
+  "id": 100007,
+  "publicId": "gff6fn2e",
+  "legacyId": 8,
+  "slug": "air-dribble-warm-up",
+  "name": "Air Dribble Warm Up",
+  "game": "rocket-league",
+  "contentType": "map",
+  "releases": [
+    {
+      "id": 1030,
+      "version": "1.0",
+      "changelog": null,
+      "gameVersions": {
+        "mode": "any",
+        "versionIds": [],
+        "newer": false,
+        "text": "Any game version"
+      },
+      "fitsCurrentGameVersion": true,
+      "dataFolders": [],
+      "submittedAt": "2025-09-21T22:47:36Z",
+      "reviewedAt": "2025-09-21T22:47:36Z",
+      "downloadCount": 12944,
+      "files": [
+        {
+          "id": 1688,
+          "kind": "binary",
+          "fileName": "Air_dribble_warm_up_1.0.zip",
+          "sizeBytes": 5211956,
+          "sha256": null,
+          "scannedAt": null,
+          "scanNote": null,
+          "downloadUrl": "/api/v2/files/ip3yq5fpdagw/download"
+        }
+      ],
+      "fixedBugs": [],
+      "dependencies": [],
+      "publishedVia": null
+    }
+  ]
+}
