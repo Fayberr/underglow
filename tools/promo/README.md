@@ -1,23 +1,27 @@
 # Underglow social promo
 
-The 22.5-second English edit shows wheel swaps, boost meter colors, ball looks and shareable presets. It ends on the Windows download at underglow.fayber.dev.
+## Footage-led recut
 
-Both edits use the Underglow icon and the product screenshots in `site/src/img`. The opening car is an original illustration. The electronic score and transitions are synthesized in `soundtrack.py`.
+The 18.2-second recut opens with a Rocket League aerial and ends on an aurora goal. It shows item swaps, boost meter previews, ball looks and custom skies, then gives the Windows download URL.
 
-## Render
+The timing and vertical and horizontal compositions are in `recut.py`. The match audio uses the recordings' isolated game tracks. `game_audio.py` adds a rhythm from cut engine and impact sounds and synthesized percussion.
 
 Install the repository's npm dependencies for its Archivo font. The renderer also needs Python 3.10 or later with NumPy and Pillow, and FFmpeg with libx264 and AAC.
 
 ```sh
 npm ci
-python3 -B tools/promo/render.py
+python3 -B tools/promo/recut.py --source release/promo/source-v2
 ```
 
-The two 30 fps MP4s are written to `release/promo/`.
+The source directory holds five working files. The three gameplay clips are the original 1288 × 720 Medal captures `nebula.mp4`, `wall.mp4` and `aurora.mp4`. `boost.mp4` and `boost-sweep.mp4` are 1600 × 1000 recordings of the Underglow boost editor. The captures stay in the local, gitignored release directory. The item and ball graphics use the checked-in product screenshots in `site/src/img`.
 
-| File | Dimensions |
+| Output in `release/promo/` | Dimensions |
 | --- | --- |
-| `Underglow-tiktok-9x16.mp4` | 1080 × 1920 |
-| `Underglow-x-16x9.mp4` | 1920 × 1080 |
+| `Underglow-v2-tiktok-9x16.mp4` | 1080 × 1920 |
+| `Underglow-v2-x-16x9.mp4` | 1920 × 1080 |
 
-Use `--format tiktok` or `--format x` to render one edit. Use `--stills --out <directory>` to export a frame from each scene for review.
+Use `--format tiktok` or `--format x` to render one edit. Use `--previews --out <directory>` to export review frames.
+
+## First cut
+
+`python3 -B tools/promo/render.py` reproduces the 22.5-second illustrated cut with its original synth score in `soundtrack.py`. It writes `Underglow-tiktok-9x16.mp4` and `Underglow-x-16x9.mp4`.

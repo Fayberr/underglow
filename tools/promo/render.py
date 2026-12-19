@@ -309,7 +309,7 @@ class Edit:
         return image
 
 
-def render(edit, output, score):
+def render(edit, output, score, duration=DURATION):
     width, height = edit.size
     command = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
@@ -326,7 +326,7 @@ def render(edit, output, score):
     with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
         try:
             with encoder.stdin as stream:
-                for number in range(round(DURATION * FPS)):
+                for number in range(round(duration * FPS)):
                     stream.write(edit.frame(number).tobytes())
         except BrokenPipeError:
             pass
