@@ -47,7 +47,8 @@ function PresetChips({ presets, selected, onSelect }: { presets: HudConfig[]; se
 export function BoostPage() {
   const { setup, updateSetup, editor, toast, confirm, setGlow, playButtons } = useApp();
   const current = setup.hud ? withTop(setup.hud) : null;
-  const [cfg, setCfg] = useState<HudConfig>(withTop(current ?? editor?.hudPresets[0] ?? DEFAULT));
+  const builtInPresets = editor?.hudPresets.length ? editor.hudPresets : [DEFAULT];
+  const [cfg, setCfg] = useState<HudConfig>(withTop(current ?? builtInPresets[0]));
   const [amount, setAmount] = useState(72);
   const [saved, setSaved] = useState<HudConfig[] | null>(null);
   const [presetName, setPresetName] = useState<string | null>(null);
@@ -55,6 +56,8 @@ export function BoostPage() {
   const b = cfg.boost;
   const changed = JSON.stringify(cfg) !== JSON.stringify(current);
   const selectedSaved = saved?.find((p) => p.preset_name === cfg.preset_name);
+  const canSavePreset = cfg.preset_name === "Custom" || selectedSaved !== undefined ||
+    (editor !== null && !builtInPresets.some((p) => p.preset_name === cfg.preset_name));
 
   useEffect(() => {
     let active = true;
@@ -75,6 +78,11 @@ export function BoostPage() {
   useEffect(() => () => setGlow(null), [setGlow]);
 
   const set = (patch: Partial<BoostLook>) => setCfg((c) => ({ preset_name: "Custom", boost: { ...c.boost, ...patch } }));
+
+  function selectPreset(preset: HudConfig) {
+    setCfg(preset);
+    setPresetName(null);
+  }
 
   async function savePreset(name: string) {
     setSavingPreset(true);
@@ -115,12 +123,12 @@ export function BoostPage() {
         <div className="scroll">
           <div className="section">
             <h2 className="section-title">Presets</h2>
-            <PresetChips presets={editor?.hudPresets.length ? editor.hudPresets : [DEFAULT]} selected={cfg.preset_name} onSelect={setCfg} />
+            <PresetChips presets={builtInPresets} selected={cfg.preset_name} onSelect={selectPreset} />
           </div>
           {!!saved?.length && (
             <div className="section boost-saved-presets">
               <h2 className="section-title">Saved presets</h2>
-              <PresetChips presets={saved} selected={cfg.preset_name} onSelect={setCfg} />
+              <PresetChips presets={saved} selected={cfg.preset_name} onSelect={selectPreset} />
             </div>
           )}
           <div className="boost-form">
@@ -191,7 +199,7 @@ export function BoostPage() {
               </button>
             )}
           </div>
-          {presetName === null ? (
+          {canSavePreset && (presetName === null ? (
             <div className="row">
               <button className="btn grow" disabled={saved === null || savingPreset} onClick={() => setPresetName("")}>
                 <BookmarkPlus size={15} /> Save as preset
@@ -212,7 +220,7 @@ export function BoostPage() {
               <button className="btn" type="button" disabled={savingPreset} onClick={() => setPresetName(null)}>Cancel</button>
               <button className="btn primary" type="submit" disabled={savingPreset || !presetName.trim()}>Save</button>
             </form>
-          )}
+          ))}
         </div>
       </aside>
     </div>
