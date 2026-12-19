@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.32",
+    "date": "2026-12-19",
+    "notes": "Pick any color for the flip reset indicator in Misc → Game tweaks. Use one of seven swatches or choose your own color. Your choice is saved with your setup, and you can switch back to the game's default at any time.\n\nThe picker was verified on Windows and the color change was verified on a copy of the game files. The effect still needs an in-game check."
+  },
+  {
     "version": "0.2.31",
     "date": "2026-12-19",
     "notes": "Save custom boost meter designs as named presets. Edit a built-in design like Glacier Frost to reveal Save as preset. Pick a saved design to restore its colors, opacity, and effects.\n\nThe Stats page has an optional Peak MMR tag for 1v1, 2v2, and 3v3. Your main mode determines which peak earns the crown.\n\nPlay Offline now supports the new Epic Games Launcher."
