@@ -52,6 +52,48 @@ Looked at the game's file list on 2026-12-04:
 - **Titles.** Titles come from the game's servers while it runs. Changing what you see would need
   changing the running game's memory, which is left out (see below).
 
+## Checked 2026-12-19: what other clients shipped since our release (2026-12-04)
+
+Read from their public release notes and Discord announcements, none of it tested. Sources: GitHub releases of
+c1yq/RL-Swapper (v5.3 to v5.4.3), RocketSwapDev/RocketSwap (v2.8.0 to v2.8.3), bitsfdb/VelocityRL (v2.2.1 to v2.5.0),
+ALXS-GitHub/ALXS-RL-Mod (v0.4.0 to v0.4.2), Manow17/openw (v0.4.18 to v0.4.20), HebnixRL/Hebnix-Public (v2.4.6 to v2.4.11-3),
+and the Larp Discord announcements channel. Bakkboard, Alphy and Slipstream have no release after 2026-12-04.
+
+**Broken for us right now (found while checking, 2026-12-19):** bakkesplugins.com now redirects every page to modifyapp.com
+(measured: `/maps`, `/maps/96`, `/plugins`, `/plugin/108` all answer 302). Our Plugins catalog and install button and the Workshop
+Maps list and download read bakkesplugins.com pages, so they stop working once the local cache is older than six hours.
+Old zip files on cdn.bakkesplugins.com still download (one checked, 200). modifyapp.com has a JSON list
+(`/api/v2/mods?game=rocket-league&type=map`) and `/api/v2/files/<id>/download`. Its robots.txt allows normal agents and
+disallows AI crawlers, so use Underglow's own honest user agent. RocketSwap (v2.8.1) and rlbuddy fixed the same break.
+
+**Features others added that we do not have:**
+
+| Feature | Who, when | Fits our rules |
+| --- | --- | --- |
+| Decal editor (layers, 3D car, brush, text, undo) | ALXS 0.4.0 (12-06), RocketSwap Decal Studio 2.8.0 (12-14), Larp (bug fix 12-14) | Yes, file based |
+| Browse and one click apply AlphaConsole decals, balls, boost meters, custom cars | RocketSwap 2.8.1 (12-18, 598 items), Larp (12-14: custom cars, boost meters) | Yes, file based |
+| Gameplay sounds (flip reset, crossbar, jump, demo, bump, boost pads) | RL Swapper 5.3 (Wwise events), VelocityRL 2.4 (bump, demo, crossbar), RocketSwap (goal, crossbar, flip reset) | Yes, file based |
+| Replays page: list, rename (CRC safe), tags, local match stats and heatmap | ALXS 0.4.0, RL Swapper 5.3 | Yes, reads local files |
+| Game text editor (Coalesced) | RL Swapper 5.3 | Yes, the engine part exists in rl-core |
+| Controls INI editor, more graphics options (render scale, translucent arena walls) | RL Swapper 5.4 | Yes, the engine part exists in rl-core |
+| Epic account switcher (launcher v2) | RL Swapper 5.4 | Yes, local credentials only, needs care |
+| 8 step undo, separate Epic and Steam swap profiles, Fix Issues after a patch, packages report | RL Swapper 5.4.1 to 5.4.3 | Yes |
+| Ball speed readout, FPS counter, now playing (Spotify and others) in the overlay | VelocityRL 2.2.2 and 2.4, RocketSwap, OpenW | Ball speed comes from the Stats API, so yes |
+| Clips: hotkey saves the last N seconds as MP4 | OpenW | Possible, large |
+| Map Merge (pitch of one arena in the surroundings of another, online too) | RocketSwap 2.8.0, VelocityRL 2.3, OpenW | We had an experiment and removed it in 0.2.28, so only if asked |
+| Swaps wait while the game runs and go in when it closes | OpenW | Yes, small |
+| Animated (rainbow) paint, custom body, wheel and boost colours | VelocityRL 2.4 | Partly (we have paint and glow) |
+| Win and loss streak badge | RocketSwap 2.8.0 | We already have the streak in the session box |
+| Custom flip reset indicator colour | VelocityRL 2.4, RocketSwap | Built 2026-12-19 (Misc, Game tweaks) |
+
+**Engine fixes upstream that we have not taken:** RL Swapper moved on by 30 commits (about 10,500 changed lines) since our vendored
+`d6a58c45`. Among them the boost cone fix when a body is swapped onto another (`fix(swap): preserve donor FXActor root package`),
+sky fixes, verified backups and the gameplay sound code. See `crates/rl-core/VENDORED.md` for how to update.
+
+**Seen but left out (same rule as above):** fake ranks, titles, friends, ping, leaderboard spoofing, name anonymiser, item spawning,
+live injection (Hebnix live cosmetics, RocketSwap live lobby), Instant Suite, Auto GG, quick chat macros, extended camera limits,
+RLBot and trainers (their own projects).
+
 ## Left out on purpose
 
 These put the account at risk or deceive other players:
