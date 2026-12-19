@@ -3,6 +3,7 @@ import { Play, Trash2, Upload } from "lucide-react";
 import { api, type Corner, type Cue, type PadChoice, type Settings } from "../api";
 import { Notice, Toggle } from "../components/ui";
 import { AUDIO_FILTER, openLink, pickFile } from "../files";
+import { FLIP_RESET_GAME_RGB, hexRgb, rgbHex } from "../lib";
 import { useApp } from "../store";
 
 const CUES: { cue: Cue; label: string }[] = [
@@ -28,6 +29,54 @@ const PAD_CHOICES: { id: PadChoice; label: string }[] = [
   { id: "xbox", label: "Xbox" },
   { id: "playstation", label: "PlayStation" },
 ];
+
+const FLIP_RESET_SWATCHES: { name: string; hex: string }[] = [
+  { name: "Cyan", hex: "#29e3ff" },
+  { name: "Green", hex: "#3bff7a" },
+  { name: "Gold", hex: "#ffd84a" },
+  { name: "Orange", hex: "#ff9a2e" },
+  { name: "Red", hex: "#ff3b3b" },
+  { name: "Pink", hex: "#ff4fd8" },
+  { name: "White", hex: "#ffffff" },
+];
+
+/** The burst under your car when its flip is given back (a flip reset). The game has no color setting for it. */
+function FlipResetColor({ value, onChange }: { value: [number, number, number] | null; onChange: (c: [number, number, number] | null) => void }) {
+  const [draft, setDraft] = useState(rgbHex(value ?? FLIP_RESET_GAME_RGB));
+  useEffect(() => setDraft(rgbHex(value ?? FLIP_RESET_GAME_RGB)), [value]);
+  // The picker reports every step of a drag; the setup is only changed once it has settled.
+  useEffect(() => {
+    if (draft === rgbHex(value ?? FLIP_RESET_GAME_RGB)) return;
+    const t = setTimeout(() => onChange(hexRgb(draft)), 450);
+    return () => clearTimeout(t);
+  }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="flip-reset">
+      <div className="color-row">
+        <span className="toggle-text">
+          <b>Flip reset indicator color</b>
+          <span className="small">
+            The burst under your car when you get a flip reset (Rocket League 2.66 and newer). The game has no color setting for it, so this is part of your setup, like a swap.
+            The strength always matches the game's, so a dark pick is as bright as a light one. Turn the indicator itself on or off in the game's settings.
+          </span>
+        </span>
+        <span className="row" style={{ gap: 8 }}>
+          <span className="flip-glow" style={{ ["--glow" as string]: draft }} aria-hidden />
+          <span className="small num">{value ? draft.toUpperCase() : "Game's own"}</span>
+          <input type="color" className="color-input" value={draft} aria-label="Flip reset indicator color" onChange={(e) => setDraft(e.target.value)} />
+        </span>
+      </div>
+      <div className="row flip-swatches" role="group" aria-label="Flip reset indicator colors">
+        {FLIP_RESET_SWATCHES.map((c) => (
+          <button key={c.name} className="swatch" style={{ background: c.hex }} aria-pressed={value != null && rgbHex(value) === c.hex} title={c.name} aria-label={c.name} onClick={() => onChange(hexRgb(c.hex))} />
+        ))}
+        <button className="btn ghost sm" disabled={value == null} onClick={() => onChange(null)}>
+          Back to the game's color
+        </button>
+      </div>
+    </div>
+  );
+}
 
 const validDiscordId = (id: string) => /^\d{17,20}$/.test(id.trim());
 
@@ -214,6 +263,13 @@ export function MiscPage() {
                 }}
                 title="Hide demolition explosions"
                 detail="No fire and smoke where a car is demolished. The car still blows up and respawns as usual, so you can always tell what happened. Part of your setup, like a swap."
+              />
+              <FlipResetColor
+                value={setup.flipResetColor ?? null}
+                onChange={(c) => {
+                  updateSetup((x) => ({ ...x, flipResetColor: c }));
+                  toast("ok", c ? "Flip reset indicator color set" : "Flip reset indicator back to the game's color", `You will see it after ${playButtons}.`);
+                }}
               />
             </section>
           </div>

@@ -17,7 +17,7 @@ use rl_swapper::custom_studio::{
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
     build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
-    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect,
+    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect, set_flip_reset_color,
     HudStudioConfig, RL_FLAG_ASPECT,
 };
 use rl_swapper::upk_engine::{
@@ -187,6 +187,9 @@ pub struct Setup {
     /// No fire and smoke where a car is demolished.
     #[serde(default)]
     pub hide_demolitions: bool,
+    /// Own colour (as shown on screen) for the flip reset indicator. `None` leaves the game's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_reset_color: Option<[u8; 3]>,
 }
 
 fn version() -> u32 {
@@ -227,6 +230,7 @@ impl Setup {
             + usize::from(self.loading.is_some())
             + self.sounds.len()
             + usize::from(self.hide_demolitions)
+            + usize::from(self.flip_reset_color.is_some())
     }
     /// The sky that goes over every map: the one for all arenas, else the first of an older setup's single ones.
     pub fn sky(&self) -> Option<&SkyOp> {
@@ -514,6 +518,9 @@ fn plan<'a>(install: &'a Install, catalog: &'a [CatalogItem], setup: &'a Setup) 
     if setup.hide_demolitions {
         add("hide-demolitions".into(), String::new(), Box::new(move |j| run_op(install, j, "Hide demolitions", || hide_demolition_effect(&install.cooked))));
     }
+    if let Some(c) = setup.flip_reset_color {
+        add("flip-reset".into(), json(&c), Box::new(move |j| run_op(install, j, "Flip reset indicator", || set_flip_reset_color(&install.cooked, c))));
+    }
     v
 }
 
@@ -703,6 +710,20 @@ mod tests {
         assert_eq!(out.dimensions(), (64, 64));
         assert!(out.get_pixel(32, 32).0[1] > 200);
         assert!(out.get_pixel(1, 32).0[1] > 200, "the red sides are trimmed, not squeezed in");
+    }
+
+    #[test]
+    fn flip_reset_colour_is_part_of_the_setup() {
+        let mut s = Setup::default();
+        assert_eq!(s.game_change_count(), 0);
+        s.flip_reset_color = Some([255, 40, 60]);
+        assert_eq!(s.game_change_count(), 1);
+        let back: Setup = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.flip_reset_color, Some([255, 40, 60]));
+        // Old setups, and setups without it, neither carry the field nor change.
+        let old: Setup = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
+        assert_eq!(old.flip_reset_color, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("flipResetColor"));
     }
 
     #[test]

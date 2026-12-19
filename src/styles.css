@@ -501,6 +501,10 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 /* The game writes the number in the middle of the disc, above the disc and its shadow (the picture is a layer of its own). */
 .game-meter-num { position: absolute; inset: 0; z-index: 2; pointer-events: none; display: grid; place-items: center; font-size: clamp(34px, 5vw, 58px); font-weight: 800; font-stretch: 125%; color: #fff; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
 .color-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
+.flip-reset { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+.flip-swatches { flex-wrap: wrap; gap: 8px; }
+.flip-swatches .swatch { width: 24px; height: 24px; aspect-ratio: auto; flex: none; }
+.flip-glow { width: 26px; height: 26px; border-radius: 50%; flex: none; background: radial-gradient(circle, var(--glow) 0 28%, transparent 72%); box-shadow: 0 0 14px 2px color-mix(in srgb, var(--glow) 45%, transparent); }
 .color-input { width: 44px; height: 28px; border-radius: 7px; border: 1px solid var(--line); padding: 0; background: none; cursor: pointer; }
 .color-input::-webkit-color-swatch-wrapper { padding: 3px; }
 .color-input::-webkit-color-swatch { border: 0; border-radius: 4px; }

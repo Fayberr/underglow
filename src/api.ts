@@ -123,6 +123,8 @@ export interface Setup {
   acPacks: string[] | null;
   /** Older setups do not have it. */
   hideDemolitions?: boolean;
+  /** Own color (as seen on screen) for the flip reset indicator. Missing or null leaves the game's own. */
+  flipResetColor?: [number, number, number] | null;
 }
 
 export interface Settings {
