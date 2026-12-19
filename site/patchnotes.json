@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.2.31",
+    "date": "2026-12-19",
+    "notes": "Save custom boost meter designs as named presets. Edit a built-in design like Glacier Frost to reveal Save as preset. Pick a saved design to restore its colors, opacity, and effects.\n\nThe Stats page has an optional Peak MMR tag for 1v1, 2v2, and 3v3. Your main mode determines which peak earns the crown.\n\nPlay Offline now supports the new Epic Games Launcher."
+  },
+  {
     "version": "0.2.30",
     "date": "2026-12-15",
     "notes": "Rocket League Season 25 (update 2.80) is covered. The item list now has the 105 new items, including Benny Izzy, the Team Falcons banner and the Season 25 Rocket Pass items, so you can pick them and swap them like any other item.\nSix items whose names were wrong or missing now show their real names, for example Honor Clash and En Garde."
