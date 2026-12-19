@@ -215,6 +215,45 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
         { name: "Night Lines", enabled: true, decals: ["Night Lines (Octane)"], bodyIds: [23], size: 4200000, preview: null },
         { name: "Paper Tiger", enabled: false, decals: ["Paper Tiger (Fennec)"], bodyIds: [4284], size: 3800000, preview: null },
       ]);
+    // ── AlphaConsole custom car & boost meter imports ──
+    case "ac_cars_list":
+      return r([
+        {
+          id: "ae86-demo",
+          name: "AE86",
+          author: "Community Creator",
+          importedAt: Date.now() / 1000 - 3600,
+          totalBytes: 8651458,
+          hasPreview: false,
+          entries: [
+            {
+              entry: { name: "AE86", meshPath: "AE86.ae86_SK", bodyId: 22, wheelScale: { front: 0.8, back: 0.8 }, jsonFile: "AE86/AE86.json" },
+              upkFile: "upk/AE86.upk",
+              upkInfo: { fileVersion: 868, licenseeVersion: 0, packageFlags: 0x20001, totalHeaderSize: 60336, nameCount: 195, importCount: 34, exportCount: 38, skeletalMeshes: ["ae86_SK"], sockets: [], materials: ["Body_Texture_3_MIC"], textures: ["Body_Diffuse"], externalPackages: [] },
+            },
+          ],
+          compatibilityNotes: ["Preserves your equipped car body's normal hitbox and gameplay."],
+        },
+      ]);
+    case "ac_boosts_list":
+      return r([
+        {
+          id: "rank-boost-demo",
+          name: "Rank Boost Meter",
+          author: null,
+          importedAt: Date.now() / 1000 - 1800,
+          totalBytes: 2036902,
+          hasPreview: false,
+          variants: [
+            { index: 0, name: "1 bronze", parts: ["Background", "Fill", "Glow"], background: "v0/background.png", fill: "v0/fill.png", tint: null, glow: "v0/glow.png", dimensions: [512, 512] },
+            { index: 1, name: "6 champ", parts: ["Background", "Fill", "Glow"], background: "v1/background.png", fill: "v1/fill.png", tint: null, glow: "v1/glow.png", dimensions: [512, 512] },
+          ],
+          compatibilityNotes: ["Injects directly into GFX_Hud_SF.upk, GFx_ReplayHud_SF.upk, and GFX_SpectatorHud_SF.upk."],
+        },
+      ]);
+    case "ac_car_delete":
+    case "ac_boost_delete":
+      return r(undefined);
     case "workshop_library":
       return r([{ id: "dribble-2", name: "Dribble Challenge 2", description: "Ground dribbling course", map_file_rel: "", thumb_file_rel: null, extra_files_rel: [], source_url: null }]);
     case "workshop_cached":

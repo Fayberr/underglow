@@ -916,6 +916,75 @@ async fn ac_export_decal(app: AppHandle, decal_id: i64, pack_name: String) -> Re
     .await
 }
 
+// ── AlphaConsole custom car & boost meter imports ───────────────────────────
+
+#[tauri::command]
+async fn ac_import_inspect(app: AppHandle, path: String) -> Result<underglow_core::ac_imports::AcImportPreview, String> {
+    blocking(app, move |_, _| underglow_core::ac_imports::inspect_source(std::path::Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn ac_cars_list(app: AppHandle) -> Result<Vec<underglow_core::ac_imports::ImportedCarPack>, String> {
+    blocking(app, |_, _| Ok(underglow_core::ac_imports::list_cars())).await
+}
+
+#[tauri::command]
+async fn ac_car_import(app: AppHandle, path: String) -> Result<underglow_core::ac_imports::ImportedCarPack, String> {
+    blocking(app, move |_, st| locked(st, || underglow_core::ac_imports::import_car(std::path::Path::new(&path)))).await
+}
+
+#[tauri::command]
+async fn ac_car_delete(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |_, st| {
+        underglow_core::ac_imports::delete_car(&id)?;
+        let mut d = st.data.lock().map_err(|e| e.to_string())?;
+        d.setup.custom_cars.retain(|c| c.pack_id != id);
+        drop(d);
+        st.save();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ac_boosts_list(app: AppHandle) -> Result<Vec<underglow_core::ac_imports::ImportedBoostPack>, String> {
+    blocking(app, |_, _| Ok(underglow_core::ac_imports::list_boosts())).await
+}
+
+#[tauri::command]
+async fn ac_boost_import(app: AppHandle, path: String) -> Result<underglow_core::ac_imports::ImportedBoostPack, String> {
+    blocking(app, move |_, st| locked(st, || underglow_core::ac_imports::import_boost(std::path::Path::new(&path)))).await
+}
+
+#[tauri::command]
+async fn ac_boost_delete(app: AppHandle, id: String) -> Result<(), String> {
+    blocking(app, move |_, st| {
+        underglow_core::ac_imports::delete_boost(&id)?;
+        let mut d = st.data.lock().map_err(|e| e.to_string())?;
+        if d.setup.custom_boost.as_ref().map_or(false, |b| b.pack_id == id) {
+            d.setup.custom_boost = None;
+        }
+        drop(d);
+        st.save();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ac_boost_preview(
+    app: AppHandle,
+    id: String,
+    variant_index: usize,
+    amount: f32,
+) -> Result<tauri::ipc::Response, String> {
+    let png = blocking(app, move |_, _| {
+        underglow_core::ac_imports::render_boost_variant_preview(&id, variant_index, amount / 100.0, 256)
+    })
+    .await?;
+    Ok(tauri::ipc::Response::new(png))
+}
+
 // ── Presets ─────────────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -1154,6 +1223,15 @@ pub fn run() {
             ac_set_enabled,
             ac_delete,
             ac_export_decal,
+            // ── AlphaConsole custom car & boost meter imports ──
+            ac_import_inspect,
+            ac_cars_list,
+            ac_car_import,
+            ac_car_delete,
+            ac_boosts_list,
+            ac_boost_import,
+            ac_boost_delete,
+            ac_boost_preview,
             boost_presets_list,
             boost_preset_save,
             boost_preset_delete,

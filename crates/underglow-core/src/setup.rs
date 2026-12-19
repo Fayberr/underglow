@@ -153,6 +153,32 @@ pub struct MapOp {
     pub name: String,
 }
 
+// ── AlphaConsole custom car & boost meter imports ───────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomCarOp {
+    /// Target owned car body product id (e.g. 23 for Octane, 403 for Dominus).
+    pub owned_body_id: i64,
+    /// Imported custom car pack id in `ac-imports/cars/`.
+    pub pack_id: String,
+    #[serde(default)]
+    pub entry_index: usize,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomBoostOp {
+    /// Imported boost meter pack id in `ac-imports/boosts/`.
+    pub pack_id: String,
+    #[serde(default)]
+    pub variant_index: usize,
+    #[serde(default)]
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Setup {
@@ -190,6 +216,12 @@ pub struct Setup {
     /// Own colour (as shown on screen) for the flip reset indicator. `None` leaves the game's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flip_reset_color: Option<[u8; 3]>,
+    /// Imported AlphaConsole custom 3D cars staged into `mods/CustomCars/`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_cars: Vec<CustomCarOp>,
+    /// Imported AlphaConsole boost meter pack (replaces procedural `hud` when set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_boost: Option<CustomBoostOp>,
 }
 
 fn version() -> u32 {
@@ -218,12 +250,19 @@ impl Setup {
     pub fn remove_decal(&mut self, decal_id: i64) {
         self.decals.retain(|d| d.decal_id != decal_id);
     }
+    pub fn put_custom_car(&mut self, op: CustomCarOp) {
+        self.custom_cars.retain(|c| c.owned_body_id != op.owned_body_id);
+        self.custom_cars.push(op);
+    }
+    pub fn remove_custom_car(&mut self, owned_body_id: i64) {
+        self.custom_cars.retain(|c| c.owned_body_id != owned_body_id);
+    }
     /// Game-file changes only (plugins and packs live outside the game folder).
     pub fn game_change_count(&self) -> usize {
         self.swaps.len()
             + self.decals.len()
             + usize::from(self.ball.is_some())
-            + usize::from(self.hud.is_some())
+            + usize::from(self.hud.is_some() || self.custom_boost.is_some())
             + usize::from(self.map.is_some())
             + self.pictures.len()
             + usize::from(self.sky().is_some())
@@ -231,6 +270,7 @@ impl Setup {
             + self.sounds.len()
             + usize::from(self.hide_demolitions)
             + usize::from(self.flip_reset_color.is_some())
+            + self.custom_cars.len()
     }
     /// The sky that goes over every map: the one for all arenas, else the first of an older setup's single ones.
     pub fn sky(&self) -> Option<&SkyOp> {
@@ -390,6 +430,27 @@ pub fn apply_hud(install: &Install, journal: &mut Journal, cfg: &HudStudioConfig
     run_op(install, journal, "Boost meter", || build_custom_hud(&install.cooked, cfg).map(|(m, _)| m))
 }
 
+pub fn apply_custom_boost(install: &Install, journal: &mut Journal, op: &CustomBoostOp) -> OpResult {
+    let label = if op.name.is_empty() { "Custom boost meter".into() } else { format!("Boost meter {}", op.name) };
+    run_op(install, journal, &label, || {
+        crate::ac_imports::apply_custom_boost(&install.cooked, &op.pack_id, op.variant_index)
+    })
+}
+
+pub fn apply_custom_car(install: &Install, journal: &mut Journal, catalog: &[CatalogItem], op: &CustomCarOp) -> OpResult {
+    let body_name = find(catalog, op.owned_body_id)
+        .map(|b| b.product.clone())
+        .unwrap_or_else(|_| format!("body {}", op.owned_body_id));
+    let label = if op.name.is_empty() {
+        format!("Custom car for {body_name}")
+    } else {
+        format!("Custom car {} for {body_name}", op.name)
+    };
+    run_op(install, journal, &label, || {
+        crate::ac_imports::apply_custom_car(&install.cooked, &op.pack_id, op.entry_index, op.owned_body_id)
+    })
+}
+
 pub fn apply_map(install: &Install, journal: &mut Journal, op: &MapOp) -> OpResult {
     let label = format!("Workshop map {}", op.name);
     run_op(install, journal, &label, || {
@@ -495,8 +556,13 @@ fn plan<'a>(install: &'a Install, catalog: &'a [CatalogItem], setup: &'a Setup) 
     if let Some(b) = &setup.ball {
         add("ball".into(), json(b), Box::new(move |j| apply_ball(install, j, b)));
     }
-    if let Some(h) = &setup.hud {
+    if let Some(cb) = &setup.custom_boost {
+        add("hud".into(), format!("ac-boost:{}", json(cb)), Box::new(move |j| apply_custom_boost(install, j, cb)));
+    } else if let Some(h) = &setup.hud {
         add("hud".into(), json(h), Box::new(move |j| apply_hud(install, j, h)));
+    }
+    for cc in &setup.custom_cars {
+        add(format!("custom-car:{}", cc.owned_body_id), json(cc), Box::new(move |j| apply_custom_car(install, j, catalog, cc)));
     }
     for p in &setup.pictures {
         add(format!("picture:{}", p.item_id), json(p), Box::new(move |j| apply_picture(install, j, catalog, p)));
@@ -627,6 +693,9 @@ pub fn apply_game_changes<P: FnMut(usize, usize, &str)>(
     journal.in_setup = false;
     journal.steps = Some(AppliedSteps { base: base.into(), steps });
     let _ = journal.save();
+    if setup.custom_cars.is_empty() {
+        let _ = crate::ac_imports::restore_staged_custom_cars(&install.cooked);
+    }
     out.report = report;
     out
 }
@@ -724,6 +793,26 @@ mod tests {
         let old: Setup = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
         assert_eq!(old.flip_reset_color, None);
         assert!(!serde_json::to_string(&old).unwrap().contains("flipResetColor"));
+    }
+
+    #[test]
+    fn custom_car_and_boost_fields_are_backward_compatible() {
+        let old: Setup = serde_json::from_str(r#"{"name":"legacy"}"#).unwrap();
+        assert!(old.custom_cars.is_empty());
+        assert!(old.custom_boost.is_none());
+        let old_ser = serde_json::to_string(&old).unwrap();
+        assert!(!old_ser.contains("customCars"));
+        assert!(!old_ser.contains("customBoost"));
+
+        let mut s = Setup::default();
+        s.put_custom_car(CustomCarOp { owned_body_id: 23, pack_id: "ae86-123".into(), entry_index: 0, name: "AE86".into() });
+        s.put_custom_car(CustomCarOp { owned_body_id: 23, pack_id: "mario-456".into(), entry_index: 0, name: "Mario".into() });
+        s.custom_boost = Some(CustomBoostOp { pack_id: "rank-789".into(), variant_index: 2, name: "Gold".into() });
+        assert_eq!(s.custom_cars.len(), 1);
+        assert_eq!(s.custom_cars[0].pack_id, "mario-456");
+        assert_eq!(s.game_change_count(), 2);
+        let back: Setup = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
     }
 
     #[test]

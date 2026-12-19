@@ -25,11 +25,13 @@ mod pfp_banner;
 mod texture2d;
 mod decal;
 mod ball_and_tint;
+mod ac_car;
 
 pub use pfp_banner::*;
 pub use texture2d::*;
 pub use decal::*;
 pub use ball_and_tint::*;
+pub use ac_car::*;
 
 fn cap_studio_tex_dim(img: &RgbaImage, orig_fmt: Option<&str>) -> u32 {
     let m = img.width().max(img.height());

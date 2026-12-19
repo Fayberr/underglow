@@ -3,6 +3,7 @@
 //! Nothing here depends on Tauri, so it is unit tested on any OS.
 
 pub mod after_game;
+pub mod ac_imports;
 pub mod alphaconsole;
 pub mod assets;
 pub mod bakkes;

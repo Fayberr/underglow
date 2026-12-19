@@ -125,6 +125,119 @@ export interface Setup {
   hideDemolitions?: boolean;
   /** Own color (as seen on screen) for the flip reset indicator. Missing or null leaves the game's own. */
   flipResetColor?: [number, number, number] | null;
+  // ── AlphaConsole custom car & boost meter imports ──
+  /** Imported AlphaConsole custom 3D car models staged into mods/CustomCars/. */
+  customCars?: CustomCarOp[];
+  /** Imported AlphaConsole boost meter pack (replaces procedural hud when set). */
+  customBoost?: CustomBoostOp | null;
+}
+
+// ── AlphaConsole custom car & boost meter imports ──
+
+export interface CustomCarOp {
+  ownedBodyId: number;
+  packId: string;
+  entryIndex: number;
+  name: string;
+}
+
+export interface CustomBoostOp {
+  packId: string;
+  variantIndex: number;
+  name: string;
+}
+
+export interface AcWheelScale {
+  front: number;
+  back: number;
+}
+
+export interface AcCustomCarEntry {
+  name: string;
+  meshPath: string;
+  bodyId: number | null;
+  hideWheels?: boolean | null;
+  hideTrails?: boolean | null;
+  wheelScale?: AcWheelScale | null;
+  suspensionStiffnessScale?: number | null;
+  chassisMaterialIndex?: number | null;
+  skinMaterialIndex?: number | null;
+  jsonFile: string;
+}
+
+export interface UdkCarUpkInfo {
+  fileVersion: number;
+  licenseeVersion: number;
+  packageFlags: number;
+  totalHeaderSize: number;
+  nameCount: number;
+  importCount: number;
+  exportCount: number;
+  skeletalMeshes: string[];
+  sockets: string[];
+  materials: string[];
+  textures: string[];
+  externalPackages: string[];
+}
+
+export interface AcCarPreviewEntry {
+  entry: AcCustomCarEntry;
+  upkFile: string;
+  upkInfo: UdkCarUpkInfo;
+}
+
+export interface AcBoostPreviewVariant {
+  index: number;
+  name: string;
+  parts: string[];
+  jsonFile: string;
+  dimensions: [number, number] | null;
+}
+
+export interface AcImportPreview {
+  kind: "custom_car" | "boost_meter";
+  name: string;
+  sourceName: string;
+  author: string | null;
+  totalBytes: number;
+  entryCount: number;
+  cars: AcCarPreviewEntry[];
+  boostVariants: AcBoostPreviewVariant[];
+  previewPngB64: string | null;
+  compatibilityNotes: string[];
+}
+
+export interface ImportedCarPack {
+  id: string;
+  name: string;
+  author: string | null;
+  importedAt: number;
+  totalBytes: number;
+  hasPreview: boolean;
+  entries: AcCarPreviewEntry[];
+  compatibilityNotes: string[];
+}
+
+export interface ImportedBoostVariant {
+  index: number;
+  name: string;
+  parts: string[];
+  background: string | null;
+  fill: string | null;
+  tint: string | null;
+  glow: string | null;
+  dimensions: [number, number] | null;
+}
+
+export interface ImportedBoostPack {
+  id: string;
+  name: string;
+  author: string | null;
+  importedAt: number;
+  totalBytes: number;
+  hasPreview: boolean;
+  variants: ImportedBoostVariant[];
+  compatibilityNotes: string[];
 }
 
 export interface Settings {
@@ -396,6 +509,8 @@ export interface PresetSummary {
   plugins: number | null;
   acPacks: number | null;
   cover: string | null;
+  customCars?: number | null;
+  hasCustomBoost?: boolean | null;
 }
 
 export const inTauri = isTauri();
@@ -417,8 +532,8 @@ export async function listen<T>(event: string, cb: (payload: T) => void): Promis
   return tauriListen<T>(event, (e) => cb(e.payload));
 }
 
-/** URL for an image served by the `ug://` protocol: icon/<id>, asset/<sha>, lthumb/<id>, wthumb/<url>, acprev/<pack>. */
-export function ug(kind: "icon" | "asset" | "lthumb" | "wthumb" | "acprev", key: string | number): string {
+/** URL for an image served by the `ug://` protocol: icon/<id>, asset/<sha>, lthumb/<id>, wthumb/<url>, acprev/<pack>, accarprev/<id>, acboostprev/<id>. */
+export function ug(kind: "icon" | "asset" | "lthumb" | "wthumb" | "acprev" | "accarprev" | "acboostprev", key: string | number): string {
   const path = `${kind}/${key}`;
   if (!inTauri) return mockImage(kind, String(key));
   return convertFileSrc(path, "ug");
@@ -485,6 +600,16 @@ export const api = {
   acSetEnabled: (name: string, on: boolean) => call<void>("ac_set_enabled", { name, on }),
   acDelete: (name: string) => call<void>("ac_delete", { name }),
   acExportDecal: (decalId: number, packName: string) => call<string>("ac_export_decal", { decalId, packName }),
+  // ── AlphaConsole custom car & boost meter imports ──
+  acImportInspect: (path: string) => call<AcImportPreview>("ac_import_inspect", { path }),
+  acCarsList: () => call<ImportedCarPack[]>("ac_cars_list"),
+  acCarImport: (path: string) => call<ImportedCarPack>("ac_car_import", { path }),
+  acCarDelete: (id: string) => call<void>("ac_car_delete", { id }),
+  acBoostsList: () => call<ImportedBoostPack[]>("ac_boosts_list"),
+  acBoostImport: (path: string) => call<ImportedBoostPack>("ac_boost_import", { path }),
+  acBoostDelete: (id: string) => call<void>("ac_boost_delete", { id }),
+  acBoostPreview: (id: string, variantIndex: number, amount: number) =>
+    call<ArrayBuffer>("ac_boost_preview", { id, variantIndex, amount }),
   presets: () => call<PresetSummary[]>("presets_list"),
   presetSave: (name: string, existingId: string | null) => call<PresetSummary>("preset_save", { name, existingId }),
   presetUse: (id: string) => call<Setup>("preset_use", { id }),

@@ -62,6 +62,10 @@ pub struct PresetSummary {
     pub ac_packs: Option<usize>,
     /// First decal or ball image, for the card thumbnail.
     pub cover: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_cars: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_custom_boost: Option<bool>,
 }
 
 impl Preset {
@@ -73,7 +77,7 @@ impl Preset {
             swaps: self.setup.swaps.len(),
             decals: self.setup.decals.len(),
             has_ball: self.setup.ball.is_some(),
-            has_hud: self.setup.hud.is_some(),
+            has_hud: self.setup.hud.is_some() || self.setup.custom_boost.is_some(),
             pictures: self.setup.pictures.len(),
             skies: self.setup.skies.len(),
             has_loading: self.setup.loading.is_some(),
@@ -82,6 +86,8 @@ impl Preset {
             plugins: self.setup.plugins.as_ref().map(Vec::len),
             ac_packs: self.setup.ac_packs.as_ref().map(Vec::len),
             cover: self.setup.asset_ids().into_iter().next(),
+            custom_cars: (!self.setup.custom_cars.is_empty()).then_some(self.setup.custom_cars.len()),
+            has_custom_boost: self.setup.custom_boost.is_some().then_some(true),
         }
     }
 }
@@ -181,6 +187,12 @@ pub fn code_omits(setup: &Setup) -> Vec<&'static str> {
     if !setup.sound_ids().is_empty() {
         v.push("your own sound files");
     }
+    if !setup.custom_cars.is_empty() {
+        v.push("imported custom cars");
+    }
+    if setup.custom_boost.is_some() {
+        v.push("imported boost meter");
+    }
     v
 }
 
@@ -192,6 +204,8 @@ pub fn to_code(setup: &Setup) -> Result<String, String> {
     s.skies.clear();
     s.loading = None;
     s.sounds.retain(|x| !matches!(x.change, SoundChange::File { .. }));
+    s.custom_cars.clear();
+    s.custom_boost = None;
     let json = serde_json::to_vec(&s).map_err(|e| e.to_string())?;
     let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
     enc.write_all(&json).map_err(|e| e.to_string())?;

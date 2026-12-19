@@ -1,8 +1,18 @@
-import { useEffect, useRef, useState } from "react";
-import { BookmarkPlus, Trash2 } from "lucide-react";
-import { api, inTauri, type BoostLook, type HudConfig } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BookmarkPlus, Check, FileUp, FolderOpen, Gauge, Trash2, X } from "lucide-react";
+import {
+  api,
+  inTauri,
+  ug,
+  type AcImportPreview,
+  type BoostLook,
+  type CustomBoostOp,
+  type HudConfig,
+  type ImportedBoostPack,
+} from "../api";
 import { Toggle } from "../components/ui";
-import { hexRgb, rgbHex } from "../lib";
+import { pickFile, pickFolder } from "../files";
+import { fmtBytes, hexRgb, plural, rgbHex } from "../lib";
 import { useApp } from "../store";
 
 const DEFAULT: HudConfig = {
@@ -47,17 +57,113 @@ function PresetChips({ presets, selected, onSelect }: { presets: HudConfig[]; se
 export function BoostPage() {
   const { setup, updateSetup, editor, toast, confirm, setGlow, playButtons } = useApp();
   const current = setup.hud ? withTop(setup.hud) : null;
+  const activeCustom = setup.customBoost ?? null;
   const builtInPresets = editor?.hudPresets.length ? editor.hudPresets : [DEFAULT];
+  const [mode, setMode] = useState<"editor" | "pack">(activeCustom ? "pack" : "editor");
   const [cfg, setCfg] = useState<HudConfig>(withTop(current ?? builtInPresets[0]));
   const [amount, setAmount] = useState(72);
   const [saved, setSaved] = useState<HudConfig[] | null>(null);
   const [presetName, setPresetName] = useState<string | null>(null);
   const [savingPreset, setSavingPreset] = useState(false);
+
+  // Imported AlphaConsole boost meter packs state
+  const [packs, setPacks] = useState<ImportedBoostPack[] | null>(null);
+  const [selPackId, setSelPackId] = useState<string | null>(activeCustom?.packId ?? null);
+  const [selVariant, setSelVariant] = useState<number>(activeCustom?.variantIndex ?? 0);
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const [pendingPreview, setPendingPreview] = useState<AcImportPreview | null>(null);
+  const [importingPack, setImportingPack] = useState(false);
+
   const b = cfg.boost;
-  const changed = JSON.stringify(cfg) !== JSON.stringify(current);
+  const changed = activeCustom !== null || JSON.stringify(cfg) !== JSON.stringify(current);
   const selectedSaved = saved?.find((p) => p.preset_name === cfg.preset_name);
   const canSavePreset = cfg.preset_name === "Custom" || selectedSaved !== undefined ||
     (editor !== null && !builtInPresets.some((p) => p.preset_name === cfg.preset_name));
+
+  const loadPacks = useCallback(async () => {
+    try {
+      const list = await api.acBoostsList();
+      setPacks(list);
+      setSelPackId((prev) => prev && list.some((p) => p.id === prev) ? prev : (activeCustom?.packId ?? list[0]?.id ?? null));
+    } catch (e) {
+      setPacks([]);
+      toast("bad", "Could not read imported boost meters", (e as Error).message);
+    }
+  }, [activeCustom?.packId, toast]);
+
+  useEffect(() => {
+    void loadPacks();
+  }, [loadPacks]);
+
+  const selPack = (packs ?? []).find((p) => p.id === selPackId) ?? null;
+  const selVarObj = selPack?.variants.find((v) => v.index === selVariant) ?? selPack?.variants[0] ?? null;
+  const packLabel = selPack && selVarObj
+    ? (selPack.variants.length > 1 ? `${selPack.name} (${selVarObj.name})` : selPack.name)
+    : "";
+  const packChanged = !!(
+    selPack &&
+    selVarObj &&
+    (activeCustom?.packId !== selPack.id || activeCustom?.variantIndex !== selVarObj.index)
+  );
+
+  async function pickBoostSource(kind: "zip" | "folder") {
+    const path =
+      kind === "zip"
+        ? await pickFile("Choose an AlphaConsole boost meter pack", [{ name: "Boost meter zip", extensions: ["zip"] }])
+        : await pickFolder("Choose an AlphaConsole boost meter folder");
+    if (!path) {
+      if (!inTauri) toast("info", "Files open in the desktop app");
+      return;
+    }
+    try {
+      const preview = await api.acImportInspect(path);
+      if (preview.kind !== "boost_meter") {
+        toast("bad", "Not a boost meter pack", "That looks like a custom 3D car pack. Import it on the Packs page.");
+        return;
+      }
+      setPendingPath(path);
+      setPendingPreview(preview);
+    } catch (e) {
+      toast("bad", "That pack could not be read", (e as Error).message);
+    }
+  }
+
+  async function confirmBoostImport() {
+    if (!pendingPath) return;
+    setImportingPack(true);
+    try {
+      const added = await api.acBoostImport(pendingPath);
+      setPendingPath(null);
+      setPendingPreview(null);
+      await loadPacks();
+      setSelPackId(added.id);
+      setSelVariant(added.variants[0]?.index ?? 0);
+      toast("ok", `${added.name} imported`, "Pick a variant and add it to your setup.");
+    } catch (e) {
+      toast("bad", "Import failed", (e as Error).message);
+    } finally {
+      setImportingPack(false);
+    }
+  }
+
+  async function deleteBoostPack(pack: ImportedBoostPack) {
+    const ok = await confirm({
+      title: `Delete ${pack.name}?`,
+      body: <p>Removes the imported boost meter pack from Underglow's library and your setup.</p>,
+      confirm: "Delete pack",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.acBoostDelete(pack.id);
+      if (activeCustom?.packId === pack.id) {
+        updateSetup((s) => ({ ...s, customBoost: null }));
+      }
+      await loadPacks();
+    } catch (e) {
+      toast("bad", `Could not delete ${pack.name}`, (e as Error).message);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -117,9 +223,23 @@ export function BoostPage() {
         <div className="page-head">
           <div className="grow">
             <h1 className="display">Boost meter</h1>
-            <p className="lede">Recolor the boost meter in the corner of your screen. Start from a preset or set every color yourself.</p>
+            <p className="lede">
+              {mode === "editor"
+                ? "Recolor the boost meter in the corner of your screen. Start from a preset or set every color yourself."
+                : "Import a local AlphaConsole boost meter pack (.zip or folder) and inject its artwork straight into the HUD."}
+            </p>
           </div>
         </div>
+        <div className="ac-tabs" role="tablist" aria-label="Boost meter source">
+          <button role="tab" className="chip" aria-selected={mode === "editor"} aria-pressed={mode === "editor"} onClick={() => setMode("editor")}>
+            Editor
+          </button>
+          <button role="tab" className="chip" aria-selected={mode === "pack"} aria-pressed={mode === "pack"} onClick={() => setMode("pack")}>
+            <Gauge size={13} /> Imported pack
+            {activeCustom && <span className="small">· active</span>}
+          </button>
+        </div>
+        {mode === "editor" ? (
         <div className="scroll">
           <div className="section">
             <h2 className="section-title">Presets</h2>
@@ -165,8 +285,172 @@ export function BoostPage() {
             </div>
           </div>
         </div>
+        ) : (
+        <div className="scroll">
+          <div className="stack" style={{ gap: 14 }}>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn sm" onClick={() => void pickBoostSource("zip")}>
+                <FileUp size={14} /> Import from zip
+              </button>
+              <button className="btn sm ghost" onClick={() => void pickBoostSource("folder")}>
+                <FolderOpen size={14} /> Import folder
+              </button>
+            </div>
+
+            {pendingPreview && (
+              <div className="panel ac-preview-card">
+                <div className="ac-preview-head">
+                  <div className="ac-preview-thumb">
+                    {pendingPreview.previewPngB64 ? (
+                      <img src={`data:image/png;base64,${pendingPreview.previewPngB64}`} alt="" />
+                    ) : (
+                      <div className="ph"><Gauge size={24} strokeWidth={1.5} /></div>
+                    )}
+                  </div>
+                  <div className="grow stack" style={{ gap: 4 }}>
+                    <span className="small ac-kind-label">Boost meter pack detected</span>
+                    <h3 className="card-title">{pendingPreview.name}</h3>
+                    <span className="small">
+                      {pendingPreview.author ? `By ${pendingPreview.author} · ` : ""}
+                      {plural(pendingPreview.boostVariants.length, "variant")} · {fmtBytes(pendingPreview.totalBytes)}
+                    </span>
+                    <div className="small ac-meta-line">
+                      {pendingPreview.boostVariants.slice(0, 6).map((v) => `${v.name} (${v.parts.join("/")})`).join(", ")}
+                      {pendingPreview.boostVariants.length > 6 ? ` +${pendingPreview.boostVariants.length - 6} more` : ""}
+                    </div>
+                  </div>
+                </div>
+                {pendingPreview.compatibilityNotes.length > 0 && (
+                  <ul className="ac-notes small">
+                    {pendingPreview.compatibilityNotes.map((n, i) => <li key={i}>{n}</li>)}
+                  </ul>
+                )}
+                <div className="row" style={{ gap: 8 }}>
+                  <button className="btn primary sm" disabled={importingPack} onClick={() => void confirmBoostImport()}>
+                    <Check size={14} /> {importingPack ? "Importing..." : "Import boost meter"}
+                  </button>
+                  <button className="btn ghost sm" disabled={importingPack} onClick={() => { setPendingPath(null); setPendingPreview(null); }}>
+                    <X size={14} /> Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {packs == null ? (
+              <p className="small">Reading imported boost meters</p>
+            ) : packs.length ? (
+              <div className="stack" style={{ gap: 14 }}>
+                <div className="cards">
+                  {packs.map((pack) => {
+                    const isSel = pack.id === selPack?.id;
+                    const isActive = activeCustom?.packId === pack.id;
+                    return (
+                      <article
+                        key={pack.id}
+                        className={`card ac-selectable ${isSel ? "selected" : ""}`}
+                        onClick={() => {
+                          setSelPackId(pack.id);
+                          setSelVariant(pack.variants[0]?.index ?? 0);
+                        }}
+                      >
+                        <div className="card-art">
+                          <ImportedBoostThumb src={pack.hasPreview ? ug("acboostprev", pack.id) : null} />
+                        </div>
+                        <div className="card-body">
+                          <h3 className="card-title">{pack.name}</h3>
+                          <span className="small">
+                            {plural(pack.variants.length, "variant")} · {fmtBytes(pack.totalBytes)}
+                            {isActive ? " · in setup" : ""}
+                          </span>
+                          <div className="card-foot">
+                            <span className="small grow">{pack.variants[0]?.parts.join(", ")}</span>
+                            <button
+                              className="btn sm ghost icon"
+                              aria-label={`Delete ${pack.name}`}
+                              title="Delete pack"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void deleteBoostPack(pack);
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                {selPack && selPack.variants.length > 1 && (
+                  <div className="section">
+                    <h2 className="section-title">Variant</h2>
+                    <div className="chips">
+                      {selPack.variants.map((v) => (
+                        <button
+                          key={v.index}
+                          className="chip"
+                          aria-pressed={selVarObj?.index === v.index}
+                          onClick={() => setSelVariant(v.index)}
+                        >
+                          {v.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="empty">
+                <b>No boost meter packs imported</b>
+                <span>Import an AlphaConsole boost meter .zip or folder to use custom PNG layers.</span>
+              </div>
+            )}
+          </div>
+        </div>
+        )}
       </section>
       <aside className="inspector" aria-label="Boost meter preview">
+        {mode === "pack" && selPack && selVarObj ? (
+          <>
+            <div className="stage" style={{ aspectRatio: "1" }}>
+              <ImportedPackMeter id={selPack.id} variantIndex={selVarObj.index} amount={amount} />
+            </div>
+            <label className="stack" style={{ gap: 6 }}>
+              <span className="row">
+                <b className="grow" style={{ fontSize: 13, fontWeight: 600 }}>Preview boost amount</b>
+                <span className="small num">{amount}</span>
+              </span>
+              <input type="range" className="slider" min={0} max={100} value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
+            </label>
+            <div className="section" style={{ gap: 6 }}>
+              <h2 className="item-name">{packLabel}</h2>
+              <span className="small">
+                {selVarObj.parts.join(", ")}
+                {selVarObj.dimensions ? ` · ${selVarObj.dimensions[0]}×${selVarObj.dimensions[1]}` : ""}
+              </span>
+              <span className="small">{packChanged ? "Preview" : "In your setup"}</span>
+            </div>
+            <div className="row">
+              <button
+                className="btn primary grow"
+                disabled={!packChanged}
+                onClick={() => {
+                  const op: CustomBoostOp = { packId: selPack.id, variantIndex: selVarObj.index, name: packLabel };
+                  updateSetup((s) => ({ ...s, hud: null, customBoost: op }));
+                  toast("ok", activeCustom ? "Boost meter updated" : "Boost meter added", `You will see it after ${playButtons}.`);
+                }}
+              >
+                {activeCustom ? "Update boost meter" : "Add to setup"}
+              </button>
+              {activeCustom && (
+                <button className="btn icon danger" aria-label="Remove boost meter" title="Remove boost meter" onClick={() => updateSetup((s) => ({ ...s, customBoost: null }))}>
+                  <Trash2 size={15} />
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+        <>
         <div className="stage" style={{ ["--rc" as string]: rgbHex(b.end_rgb), aspectRatio: "1" }}>
           <GameMeter look={b} amount={amount} />
         </div>
@@ -187,14 +471,14 @@ export function BoostPage() {
               className="btn primary grow"
               disabled={!changed}
               onClick={() => {
-                updateSetup((s) => ({ ...s, hud: cfg }));
+                updateSetup((s) => ({ ...s, hud: cfg, customBoost: null }));
                 toast("ok", current ? "Boost meter updated" : "Boost meter added", `You will see it after ${playButtons}.`);
               }}
             >
               {current ? "Update boost meter" : "Add to setup"}
             </button>
-            {current && (
-              <button className="btn icon danger" aria-label="Remove boost meter" title="Remove boost meter" onClick={() => updateSetup((s) => ({ ...s, hud: null }))}>
+            {(current || activeCustom) && (
+              <button className="btn icon danger" aria-label="Remove boost meter" title="Remove boost meter" onClick={() => updateSetup((s) => ({ ...s, hud: null, customBoost: null }))}>
                 <Trash2 size={15} />
               </button>
             )}
@@ -222,6 +506,8 @@ export function BoostPage() {
             </form>
           ))}
         </div>
+        </>
+        )}
       </aside>
     </div>
   );
@@ -335,5 +621,61 @@ export function BoostMeter({ look, amount }: { look: BoostLook; amount: number }
           [52, 60], [160, 48], [180, 120], [66, 150], [130, 176], [96, 40], [40, 108], [172, 170],
         ].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i % 3 ? 1.8 : 2.6} fill="#fff" fillOpacity="0.85" />)}
     </svg>
+  );
+}
+
+// ── AlphaConsole boost meter import previews ──
+
+function ImportedBoostThumb({ src }: { src: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed)
+    return (
+      <div className="ph">
+        <Gauge size={22} strokeWidth={1.5} />
+      </div>
+    );
+  return <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />;
+}
+
+function ImportedPackMeter({ id, variantIndex, amount }: { id: string; variantIndex: number; amount: number }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(!inTauri);
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (!inTauri) return;
+    let gone = false;
+    const t = setTimeout(() => {
+      api.acBoostPreview(id, variantIndex, amount).then(
+        (png) => {
+          if (gone) return;
+          if (shown.current) URL.revokeObjectURL(shown.current);
+          shown.current = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+          setUrl(shown.current);
+          setFailed(false);
+        },
+        () => !gone && setFailed(true),
+      );
+    }, 60);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [id, variantIndex, amount]);
+  useEffect(() => () => {
+    if (shown.current) URL.revokeObjectURL(shown.current);
+  }, []);
+  if (failed || !url) {
+    return (
+      <div className="game-meter" role="img" aria-label={`Imported boost meter preview at ${amount}`}>
+        <div className="ph"><Gauge size={42} strokeWidth={1.5} /></div>
+        <span className="game-meter-num num">{amount}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="game-meter" role="img" aria-label={`Imported boost meter at ${amount}`}>
+      <img src={url} alt="" draggable={false} />
+      <span className="game-meter-num num">{amount}</span>
+    </div>
   );
 }

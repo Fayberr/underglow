@@ -6,6 +6,7 @@
 use crate::AppState;
 use tauri::http::{Request, Response};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
+use underglow_core::ac_imports;
 use underglow_core::alphaconsole;
 use underglow_core::assets;
 use underglow_core::paths;
@@ -70,6 +71,9 @@ fn serve<R: Runtime>(app: &tauri::AppHandle<R>, path: &str) -> Option<Vec<u8>> {
             let pack = alphaconsole::list_in(&active, &paths::parked_ac_dir()).into_iter().find(|p| p.name == rest)?;
             std::fs::read(pack.preview?).ok()
         }
+        // ── AlphaConsole custom car & boost meter imports ──
+        "accarprev" => ac_imports::read_car_preview(rest),
+        "acboostprev" => ac_imports::read_boost_preview(rest),
         _ => None,
     }
 }

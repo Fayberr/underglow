@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 
 mod decal_project;
 mod hud;
+mod ac_boost;
 mod sky;
 mod flags_loading;
 mod ball_presets;
@@ -41,6 +42,7 @@ mod effects;
 
 pub use decal_project::*;
 pub use hud::*;
+pub use ac_boost::*;
 pub use sky::*;
 pub use flags_loading::*;
 pub use ball_presets::*;

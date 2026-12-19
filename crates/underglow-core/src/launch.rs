@@ -440,7 +440,8 @@ fn restore_note(r: &RestoreReport) -> Option<String> {
 
 pub fn restore_originals(install: &Install, journal: &mut Journal) -> Result<PlayOutcome, String> {
     ensure_closed()?;
-    let r = journal.restore_all(install);
+    let mut r = journal.restore_all(install);
+    r.removed_added.extend(crate::ac_imports::restore_staged_custom_cars(&install.cooked));
     journal.save()?;
     rl_swapper::upk_engine::clear_rl_texture_cache();
     let n = r.restored.len() + r.removed_added.len();
@@ -479,7 +480,8 @@ fn prepare_online<P: FnMut(usize, usize, &str)>(
     let restored = if opts.keep_changes {
         replay_setup(install, journal, catalog, setup, progress, &mut out)
     } else {
-        let r = journal.restore_all(install);
+        let mut r = journal.restore_all(install);
+        r.removed_added.extend(crate::ac_imports::restore_staged_custom_cars(&install.cooked));
         journal.save()?;
         out.notes.extend(restore_note(&r));
         let ok = r.failed.is_empty();
