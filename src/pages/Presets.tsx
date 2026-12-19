@@ -16,6 +16,7 @@ function describe(p: PresetSummary): string {
   if (p.hasHud) parts.push("boost meter");
   if (p.pictures) parts.push(plural(p.pictures, "picture"));
   if (p.skies) parts.push(plural(p.skies, "sky", "skies"));
+  if (p.hasStadium) parts.push("stadium colours");
   if (p.hasLoading) parts.push("loading screen");
   if (p.sounds) parts.push(plural(p.sounds, "sound"));
   if (p.map) parts.push(p.map);

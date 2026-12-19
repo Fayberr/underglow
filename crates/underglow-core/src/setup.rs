@@ -16,10 +16,11 @@ use rl_swapper::custom_studio::{
 };
 use rl_swapper::mesh_3d::DecalPaintFinish;
 use rl_swapper::studio_builders::{
-    build_custom_hud, inject_custom_antenna_flag, inject_custom_ball_all_modes, inject_custom_loading_screen,
-    inject_custom_splash_bmp, inject_sky_everywhere, hide_demolition_effect, set_flip_reset_color,
-    HudStudioConfig, RL_FLAG_ASPECT,
+    apply_stadium_colors, build_custom_hud, hide_demolition_effect, inject_custom_antenna_flag,
+    inject_custom_ball_all_modes, inject_custom_loading_screen, inject_custom_splash_bmp,
+    inject_sky_everywhere, set_flip_reset_color, HudStudioConfig, RL_FLAG_ASPECT,
 };
+pub use rl_swapper::studio_builders::StadiumColorsConfig as StadiumColorsOp;
 use rl_swapper::upk_engine::{
     inspect_item_color_profile_opt, official_paints, swap_item_packages_with_paint_options, CatalogItem,
     ItemColorProfile, MultiTonePaintOptions, PaintChannelOverride, PaintColorSpec,
@@ -222,6 +223,9 @@ pub struct Setup {
     /// Imported AlphaConsole boost meter pack (replaces procedural `hud` when set).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_boost: Option<CustomBoostOp>,
+    /// Stadium recolouring (team lookup textures, turf tint, lighting/fog, boost pads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stadium: Option<StadiumColorsOp>,
 }
 
 fn version() -> u32 {
@@ -271,6 +275,7 @@ impl Setup {
             + usize::from(self.hide_demolitions)
             + usize::from(self.flip_reset_color.is_some())
             + self.custom_cars.len()
+            + usize::from(self.stadium.as_ref().is_some_and(StadiumColorsOp::has_any_color))
     }
     /// The sky that goes over every map: the one for all arenas, else the first of an older setup's single ones.
     pub fn sky(&self) -> Option<&SkyOp> {
@@ -500,6 +505,34 @@ pub fn apply_sky(install: &Install, journal: &mut Journal, op: &SkyOp) -> OpResu
     })
 }
 
+pub fn apply_stadium(install: &Install, journal: &mut Journal, op: &StadiumColorsOp) -> OpResult {
+    let label = if op.arena == ALL_ARENAS || op.arena.trim().is_empty() {
+        "Stadium colours".to_string()
+    } else {
+        format!("Stadium colours ({})", op.arena.trim_end_matches(".upk"))
+    };
+    run_op(install, journal, &label, || {
+        let rep = apply_stadium_colors(&install.cooked, op)?;
+        let mut parts = Vec::new();
+        if rep.arenas_modified > 0 {
+            parts.push(format!("{} arena(s), {} file(s)", rep.arenas_modified, rep.files_modified));
+        }
+        if rep.team1_refs_patched + rep.team2_refs_patched > 0 {
+            parts.push(format!("{} team accent refs", rep.team1_refs_patched + rep.team2_refs_patched));
+        }
+        if rep.turf_mics_patched > 0 {
+            parts.push(format!("{} turf MICs", rep.turf_mics_patched));
+        }
+        if rep.boost_mics_patched > 0 {
+            parts.push(format!("{} boost MICs", rep.boost_mics_patched));
+        }
+        if rep.lights_patched + rep.fogs_patched > 0 {
+            parts.push(format!("{} lights, {} fogs", rep.lights_patched, rep.fogs_patched));
+        }
+        Ok(if parts.is_empty() { "Stadium colours applied".into() } else { parts.join(" · ") })
+    })
+}
+
 pub fn apply_loading(install: &Install, journal: &mut Journal, op: &LoadingOp) -> OpResult {
     run_op(install, journal, "Loading screen", || {
         let img = assets::load(&op.image)?;
@@ -570,6 +603,11 @@ fn plan<'a>(install: &'a Install, catalog: &'a [CatalogItem], setup: &'a Setup) 
     let sky = setup.sky();
     if let Some(sky) = sky {
         add("sky".into(), json(sky), Box::new(move |j| apply_sky(install, j, sky)));
+    }
+    // After sky: stadium layers cleanly on top of sky-modified arena UPKs while preserving untouched `.bak`.
+    if let Some(st) = setup.stadium.as_ref().filter(|s| s.has_any_color()) {
+        let fp = format!("{}\n{}", json(st), json(&sky));
+        add("stadium".into(), fp, Box::new(move |j| apply_stadium(install, j, st)));
     }
     if let Some(l) = &setup.loading {
         add("loading".into(), json(l), Box::new(move |j| apply_loading(install, j, l)));
@@ -813,6 +851,71 @@ mod tests {
         assert_eq!(s.game_change_count(), 2);
         let back: Setup = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
+    }
+
+    #[test]
+    fn stadium_colors_backward_compatible_and_counted() {
+        let mut s = Setup::default();
+        assert_eq!(s.game_change_count(), 0);
+        let old: Setup = serde_json::from_str(r#"{"name":"x"}"#).unwrap();
+        assert!(old.stadium.is_none());
+        assert!(!serde_json::to_string(&old).unwrap().contains("stadium"));
+
+        s.stadium = Some(StadiumColorsOp {
+            arena: ALL_ARENAS.into(),
+            blue_team: Some([0, 229, 255]),
+            orange_team: None,
+            turf_tint: None,
+            lighting_tint: None,
+            boost_pads: None,
+            lighting_strength: 0.55,
+        });
+        assert_eq!(s.game_change_count(), 1);
+        let back: Setup = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.stadium, s.stadium);
+    }
+
+    #[test]
+    fn stadium_journal_sha256_restore_roundtrip() {
+        let src = std::path::Path::new("/tmp/ug-sky/all/cooked/EuroStadium_P.upk");
+        if !src.is_file() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("rocketleague");
+        let cooked = root.join("TAGame").join("CookedPCConsole");
+        let hub = tmp.path().join("hub");
+        std::fs::create_dir_all(&cooked).unwrap();
+        std::fs::create_dir_all(&hub).unwrap();
+        std::env::set_var("RL_SWAPPER_HUB_OVERRIDE", &hub);
+
+        let target = cooked.join("EuroStadium_P.upk");
+        std::fs::copy(src, &target).unwrap();
+        let orig_sha = crate::util::sha256_file(&target).unwrap();
+
+        let install = Install {
+            platform: crate::game::Platform::Other,
+            root: root.clone(),
+            cooked: cooked.clone(),
+            exe: root.join("Binaries").join("Win64").join("RocketLeague.exe"),
+        };
+        let mut journal = Journal::default();
+        let op = StadiumColorsOp {
+            arena: "EuroStadium_P.upk".into(),
+            blue_team: Some([0, 229, 255]),
+            orange_team: Some([255, 42, 133]),
+            turf_tint: Some([108, 74, 182]),
+            lighting_tint: Some([96, 165, 250]),
+            boost_pads: Some([124, 255, 58]),
+            lighting_strength: 0.65,
+        };
+        let res = apply_stadium(&install, &mut journal, &op);
+        assert!(res.ok, "apply_stadium failed: {}", res.message);
+        assert_ne!(crate::util::sha256_file(&target).unwrap(), orig_sha, "file should have changed");
+
+        let rep = journal.restore_all(&install);
+        assert!(rep.is_clean(), "restore had failures: {:?}", rep.failed);
+        assert_eq!(crate::util::sha256_file(&target).unwrap(), orig_sha, "SHA-256 mismatch after Journal restore");
     }
 
     #[test]

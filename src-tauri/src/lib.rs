@@ -28,8 +28,9 @@ use underglow_core::presets;
 use underglow_core::rl_swapper::icon_system::IconCacheManager;
 use underglow_core::rl_swapper::mesh_3d::{load_car_body_mesh, DecalPaintFinish};
 use underglow_core::rl_swapper::studio_builders::{
-    ball_preset_palette, generate_ball_in_colours, generate_builtin_ball_look_for_cooked, generate_procedural_sky, render_boost_meter_preview, BoostLook, HudStudioConfig, BUILTIN_BALL_LOOKS,
-    SKY_PRESETS,
+    ball_preset_palette, generate_ball_in_colours, generate_builtin_ball_look_for_cooked,
+    generate_procedural_sky, inspect_stadium_arenas, render_boost_meter_preview, BoostLook,
+    HudStudioConfig, StadiumArenaStatus, BUILTIN_BALL_LOOKS, SKY_PRESETS,
 };
 use underglow_core::rl_swapper::templates::{generate_ball_template, generate_decal_template_for_car};
 use underglow_core::rl_swapper::upk_engine::{load_catalog_items, official_paints, CatalogItem};
@@ -633,6 +634,17 @@ async fn car_mesh(app: AppHandle, car: String) -> Result<tauri::ipc::Response, S
     .await
 }
 
+// ── Stadium colours ─────────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn stadium_inspect(app: AppHandle) -> Result<Vec<StadiumArenaStatus>, String> {
+    blocking(app, |_, st| {
+        let install = need_install(st)?;
+        Ok(inspect_stadium_arenas(&install.cooked))
+    })
+    .await
+}
+
 // ── Play and restore ────────────────────────────────────────────────────────
 
 /// Notes how a button press ended, so a "nothing happened" can be traced afterwards.
@@ -1194,6 +1206,7 @@ pub fn run() {
             ball_color_image,
             ball_template,
             sky_look_image,
+            stadium_inspect,
             border_preview,
             sound_banks,
             import_sound,

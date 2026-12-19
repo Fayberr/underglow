@@ -60,6 +60,35 @@ export interface SkyOp {
   hideClouds: boolean;
 }
 
+// ── Stadium colours ──
+export interface StadiumColorsOp {
+  arena: string;
+  blueTeam?: Rgb | null;
+  orangeTeam?: Rgb | null;
+  turfTint?: Rgb | null;
+  lightingTint?: Rgb | null;
+  boostPads?: Rgb | null;
+  lightingStrength: number;
+}
+
+export interface StadiumChannelSupport {
+  team1: boolean;
+  team2: boolean;
+  turf: boolean;
+  lighting: boolean;
+  boostPads: boolean;
+}
+
+export interface StadiumArenaStatus {
+  file: string;
+  label: string;
+  installed: boolean;
+  support: "supported" | "partial" | "unsupported";
+  channels: StadiumChannelSupport;
+  sublevels: string[];
+  reason?: string | null;
+}
+
 export interface LoadingOp {
   image: string;
   mapScreens: boolean;
@@ -130,6 +159,8 @@ export interface Setup {
   customCars?: CustomCarOp[];
   /** Imported AlphaConsole boost meter pack (replaces procedural hud when set). */
   customBoost?: CustomBoostOp | null;
+  // ── Stadium colours ──
+  stadium?: StadiumColorsOp | null;
 }
 
 // ── AlphaConsole custom car & boost meter imports ──
@@ -503,6 +534,7 @@ export interface PresetSummary {
   hasHud: boolean;
   pictures: number;
   skies: number;
+  hasStadium?: boolean;
   hasLoading: boolean;
   sounds: number;
   map: string | null;
@@ -565,6 +597,8 @@ export const api = {
   decalTemplate: (car: string) => call<string>("decal_template", { car }),
   ballTemplate: () => call<string>("ball_template"),
   skyLookImage: (name: string) => call<string>("sky_look_image", { name }),
+  // ── Stadium colours ──
+  stadiumInspect: () => call<StadiumArenaStatus[]>("stadium_inspect"),
   borderPreview: (itemId: number, image: string) => call<ArrayBuffer>("border_preview", { itemId, image }),
   soundBanks: () => call<SoundBank[]>("sound_banks"),
   importSound: (path: string) => call<{ id: string; seconds: number; name: string }>("import_sound", { path }),

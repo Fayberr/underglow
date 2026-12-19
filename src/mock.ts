@@ -166,6 +166,24 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
     case "sky_look_image":
     case "import_image":
       return r("preview-image");
+    // ── Stadium colours ──
+    case "stadium_inspect": {
+      const full = { team1: true, team2: true, turf: true, lighting: true, boostPads: true };
+      const partial = { team1: true, team2: true, turf: false, lighting: true, boostPads: true };
+      const none = { team1: false, team2: false, turf: false, lighting: false, boostPads: false };
+      return r([
+        { file: "EuroStadium_P.upk", label: "Mannfield", installed: true, support: "supported", channels: full, sublevels: [] },
+        { file: "CS_P.upk", label: "Champions Field", installed: true, support: "supported", channels: full, sublevels: ["CS_Field.upk", "CS_Lights.upk", "CS_Grounds.upk", "CS_OOB.upk", "CS_OOB2.upk"] },
+        { file: "Stadium_P.upk", label: "DFH Stadium", installed: true, support: "supported", channels: full, sublevels: [] },
+        { file: "Park_P.upk", label: "Beckwith Park", installed: true, support: "supported", channels: full, sublevels: [] },
+        { file: "UtopiaStadium_P.upk", label: "Utopia Coliseum", installed: true, support: "supported", channels: full, sublevels: [] },
+        { file: "NeoTokyo_Standard_P.upk", label: "Neo Tokyo", installed: true, support: "partial", channels: partial, sublevels: [], reason: "Unavailable in this arena: turf tint." },
+        { file: "Underwater_P.upk", label: "Aquadome", installed: true, support: "partial", channels: partial, sublevels: [], reason: "Unavailable in this arena: turf tint." },
+        { file: "ShatterShot_P.upk", label: "Core 707 (Dropshot)", installed: true, support: "unsupported", channels: none, sublevels: [], reason: "Dropshot has no team lookup textures, turf MICs, or standard boost pad MICs." },
+        { file: "Labs_Galleon_P.upk", label: "Galleon", installed: true, support: "unsupported", channels: none, sublevels: [], reason: "Rocket Labs arena does not expose standard stadium colour channels." },
+        { file: "Labs_Underpass_P.upk", label: "Underpass", installed: true, support: "unsupported", channels: none, sublevels: [], reason: "Reserved for Workshop maps so custom maps never collide with stadium edits." },
+      ]);
+    }
     case "boost_presets_list":
       return r(readBoostPresets());
     case "boost_preset_save": {
@@ -190,8 +208,8 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
     }
     case "presets_list":
       return r([
-        { id: "a", name: "Night shift", updated: Date.now() / 1000 - 3600, swaps: 4, decals: 1, hasBall: true, hasHud: true, pictures: 1, skies: 1, hasLoading: false, sounds: 2, map: null, plugins: 3, acPacks: 1, cover: null },
-        { id: "b", name: "Tournament clean", updated: Date.now() / 1000 - 86400 * 3, swaps: 2, decals: 0, hasBall: false, hasHud: true, pictures: 0, skies: 0, hasLoading: false, sounds: 0, map: null, plugins: null, acPacks: null, cover: null },
+        { id: "a", name: "Night shift", updated: Date.now() / 1000 - 3600, swaps: 4, decals: 1, hasBall: true, hasHud: true, pictures: 1, skies: 1, hasStadium: true, hasLoading: false, sounds: 2, map: null, plugins: 3, acPacks: 1, cover: null },
+        { id: "b", name: "Tournament clean", updated: Date.now() / 1000 - 86400 * 3, swaps: 2, decals: 0, hasBall: false, hasHud: true, pictures: 0, skies: 0, hasStadium: false, hasLoading: false, sounds: 0, map: null, plugins: null, acPacks: null, cover: null },
       ]);
     case "plugins_installed":
       return r([

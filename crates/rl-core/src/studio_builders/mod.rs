@@ -39,6 +39,7 @@ mod flags_loading;
 mod ball_presets;
 mod audio;
 mod effects;
+mod stadium;
 
 pub use decal_project::*;
 pub use hud::*;
@@ -48,6 +49,7 @@ pub use flags_loading::*;
 pub use ball_presets::*;
 pub use audio::*;
 pub use effects::*;
+pub use stadium::*;
 
 #[cfg(test)]
 mod splash_tests {

@@ -55,6 +55,8 @@ pub struct PresetSummary {
     pub has_hud: bool,
     pub pictures: usize,
     pub skies: usize,
+    #[serde(default)]
+    pub has_stadium: bool,
     pub has_loading: bool,
     pub sounds: usize,
     pub map: Option<String>,
@@ -80,6 +82,7 @@ impl Preset {
             has_hud: self.setup.hud.is_some() || self.setup.custom_boost.is_some(),
             pictures: self.setup.pictures.len(),
             skies: self.setup.skies.len(),
+            has_stadium: self.setup.stadium.as_ref().is_some_and(|st| st.has_any_color()),
             has_loading: self.setup.loading.is_some(),
             sounds: self.setup.sounds.len(),
             map: self.setup.map.as_ref().map(|m| m.name.clone()),
