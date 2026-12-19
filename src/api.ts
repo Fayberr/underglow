@@ -327,8 +327,16 @@ export interface OnlineMap {
   thumb_url: string | null;
   downloads: number;
   likes: number;
+  rating: number | null;
+  author: string | null;
   source: string;
   direct_download: boolean;
+}
+
+export interface WorkshopCatalog {
+  items: OnlineMap[];
+  stale: boolean;
+  warning: string | null;
 }
 
 export interface LibraryMap {
@@ -350,7 +358,7 @@ export interface InstalledPlugin {
 }
 
 export interface OnlinePlugin {
-  id: number;
+  id: string;
   title: string;
   author: string;
   version: string;
@@ -359,6 +367,8 @@ export interface OnlinePlugin {
   thumb: string | null;
   downloads: string;
   updated: string;
+  pageUrl: string | null;
+  directDownload: boolean;
 }
 
 export interface AcPack {
@@ -457,7 +467,8 @@ export const api = {
   statsClearHistory: () => call<void>("stats_clear_history"),
   statsEnableFeed: () => call<void>("stats_enable_feed"),
   statsTestSound: (id: string) => call<void>("stats_test_sound", { id }),
-  workshopOnline: (force: boolean) => call<OnlineMap[]>("workshop_online", { force }),
+  workshopOnline: (force: boolean) => call<WorkshopCatalog>("workshop_online", { force }),
+  workshopCached: () => call<WorkshopCatalog>("workshop_cached"),
   workshopLibrary: () => call<LibraryMap[]>("workshop_library"),
   workshopDownload: (item: OnlineMap) => call<LibraryMap>("workshop_download", { item }),
   workshopImport: (path: string) => call<LibraryMap>("workshop_import", { path }),
@@ -467,7 +478,7 @@ export const api = {
   pluginUninstall: (name: string) => call<void>("plugin_uninstall", { name }),
   pluginsOnline: (force: boolean) => call<OnlinePlugin[]>("plugins_online", { force }),
   pluginsCached: () => call<{ plugins: OnlinePlugin[]; stale: boolean } | null>("plugins_cached"),
-  pluginInstall: (id: number) => call<string[]>("plugin_install", { id }),
+  pluginInstall: (id: string) => call<string[]>("plugin_install", { id }),
   pluginInstallZip: (path: string) => call<string[]>("plugin_install_zip", { path }),
   acList: () => call<AcPack[]>("ac_list"),
   acImport: (path: string) => call<string>("ac_import", { path }),

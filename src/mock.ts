@@ -202,10 +202,14 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
     case "plugins_online":
       return r(
         ["AlphaConsole for BakkesMod", "Predictdator", "RocketStats", "Speedflip Trainer", "Workshop Map Loader", "Ingame Rank"].map((t, i) => ({
-          id: 100 + i, title: t, author: ["glhglh", "Jan_", "Lyliiya", "Halfway"][i % 4], version: `v1.${i}.0`, rating: 3.6 + (i % 4) * 0.35,
-          description: "Shows the predicted ball path and adds a few training helpers to free play.", thumb: null, downloads: `${(i + 2) * 73}.4K`, updated: "11/8/2025",
+          id: `modify-plugin-${i}`, title: t, author: ["glhglh", "Jan_", "Lyliiya", "Halfway"][i % 4], version: `v1.${i}.0`, rating: 3.6 + (i % 4) * 0.35,
+          description: "Shows the predicted ball path and adds a few training helpers to free play.", thumb: null, downloads: `${(i + 2) * 73000}`, updated: "2025-11-08", pageUrl: "https://modifyapp.com/rocket-league/plugins", directDownload: true,
         })),
       );
+    case "plugins_cached":
+      return r(null);
+    case "plugin_install":
+      return r([]);
     case "ac_list":
       return r([
         { name: "Night Lines", enabled: true, decals: ["Night Lines (Octane)"], bodyIds: [23], size: 4200000, preview: null },
@@ -213,12 +217,16 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
       ]);
     case "workshop_library":
       return r([{ id: "dribble-2", name: "Dribble Challenge 2", description: "Ground dribbling course", map_file_rel: "", thumb_file_rel: null, extra_files_rel: [], source_url: null }]);
+    case "workshop_cached":
+      return r({ items: [], stale: true, warning: null });
     case "workshop_online":
-      return r(
-        ["Lethamyr's Rings", "Dribble Challenge 2", "Speed Jump: Rings 3", "Air Dribble Hoops", "Obstacle Course 4", "Minigolf"].map((n, i) => ({
-          name: n, short_desc: "A course map for practicing car control.", download_url: "x", thumb_url: null, downloads: 12000 * (i + 1), likes: 400 * (i + 2), source: i % 2 ? "Lethamyr" : "BakkesPlugins", direct_download: true,
+      return r({
+        items: ["Lethamyr's Rings", "Dribble Challenge 2", "Speed Jump: Rings 3", "Air Dribble Hoops", "Obstacle Course 4", "Minigolf"].map((n, i) => ({
+          name: n, short_desc: "A course map for practicing car control.", download_url: "https://modifyapp.com/rocket-league/maps", thumb_url: null, downloads: 12000 * (i + 1), likes: 400 * (i + 2), rating: i % 2 ? null : 4.5, author: i % 2 ? null : "Workshop creator", source: i % 2 ? "Lethamyr" : "Modify", direct_download: true,
         })),
-      );
+        stale: false,
+        warning: null,
+      });
     case "ball_palette":
       return r([[238, 240, 244], [38, 42, 50], [255, 168, 28]]);
     case "ball_color_image":

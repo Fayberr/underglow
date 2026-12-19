@@ -1,0 +1,42 @@
+{
+  "id": 187,
+  "publicId": "d9q7u7cy",
+  "legacyId": 187,
+  "slug": "map-loader",
+  "name": "Map Loader",
+  "game": "rocket-league",
+  "contentType": "plugin",
+  "releases": [
+    {
+      "id": 354,
+      "version": "1.0.1",
+      "changelog": null,
+      "gameVersions": {
+        "mode": "any",
+        "versionIds": [],
+        "newer": false,
+        "text": "Any game version"
+      },
+      "fitsCurrentGameVersion": true,
+      "dataFolders": [],
+      "submittedAt": "2021-02-08T21:21:31Z",
+      "reviewedAt": "2021-02-08T21:21:31Z",
+      "downloadCount": 15,
+      "files": [
+        {
+          "id": 983,
+          "kind": "binary",
+          "fileName": "MapLoader.zip",
+          "sizeBytes": null,
+          "sha256": null,
+          "scannedAt": null,
+          "scanNote": null,
+          "downloadUrl": "/api/v2/files/gwfeyak45tks/download"
+        }
+      ],
+      "fixedBugs": [],
+      "dependencies": [],
+      "publishedVia": null
+    }
+  ]
+}

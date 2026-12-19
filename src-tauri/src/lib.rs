@@ -34,9 +34,9 @@ use underglow_core::rl_swapper::studio_builders::{
 use underglow_core::rl_swapper::templates::{generate_ball_template, generate_decal_template_for_car};
 use underglow_core::rl_swapper::upk_engine::{load_catalog_items, official_paints, CatalogItem};
 use underglow_core::rl_swapper::workshop::{
-    delete_library_map, download_online_workshop_map_with_progress, fetch_all_online_workshop_maps,
-    find_library_map_by_id_or_slug, import_workshop_file_or_zip, list_library_maps, OnlineWorkshopItem,
-    WorkshopMapEntry,
+    cached_online_workshop_maps, delete_library_map, download_online_workshop_map_with_progress,
+    fetch_all_online_workshop_maps, find_library_map_by_id_or_slug, import_workshop_file_or_zip,
+    list_library_maps, OnlineWorkshopItem, WorkshopCatalog, WorkshopMapEntry,
 };
 use underglow_core::setup::{self, Setup};
 use underglow_core::sounds::{self, Bank, Imported};
@@ -752,8 +752,13 @@ struct AutoRestored {
 // ── Workshop maps ───────────────────────────────────────────────────────────
 
 #[tauri::command]
-async fn workshop_online(app: AppHandle, force: bool) -> Result<Vec<OnlineWorkshopItem>, String> {
+async fn workshop_online(app: AppHandle, force: bool) -> Result<WorkshopCatalog, String> {
     blocking(app, move |_, _| fetch_all_online_workshop_maps(force)).await
+}
+
+#[tauri::command]
+async fn workshop_cached(app: AppHandle) -> Result<WorkshopCatalog, String> {
+    blocking(app, |_, _| Ok(cached_online_workshop_maps())).await
 }
 
 #[tauri::command]
@@ -844,15 +849,14 @@ async fn plugins_cached(app: AppHandle) -> Result<Option<CachedPlugins>, String>
 }
 
 #[tauri::command]
-async fn plugin_install(app: AppHandle, id: u32) -> Result<Vec<String>, String> {
-    blocking(app, move |_, st| locked(st, || bakkes::install_online_in(&bakkes_root()?, id))).await
+async fn plugin_install(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    blocking(app, move |_, st| locked(st, || bakkes::install_online_in(&bakkes_root()?, &id))).await
 }
 
 #[tauri::command]
 async fn plugin_install_zip(app: AppHandle, path: String) -> Result<Vec<String>, String> {
     blocking(app, move |_, st| {
-        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-        locked(st, || bakkes::install_zip_in(&bakkes_root()?, &bytes))
+        locked(st, || bakkes::install_zip_file_in(&bakkes_root()?, std::path::Path::new(&path)))
     })
     .await
 }
@@ -1133,6 +1137,7 @@ pub fn run() {
             restore_originals,
             close_epic,
             workshop_online,
+            workshop_cached,
             workshop_library,
             workshop_download,
             workshop_import,

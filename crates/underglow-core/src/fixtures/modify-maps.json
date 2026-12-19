@@ -1,0 +1,57 @@
+{
+  "items": [
+    {
+      "id": 100007,
+      "publicId": "gff6fn2e",
+      "slug": "air-dribble-warm-up",
+      "name": "Air Dribble Warm Up",
+      "summary": "",
+      "game": "rocket-league",
+      "contentType": "map",
+      "contentTypeSegment": "maps",
+      "payloadKind": "file",
+      "owner": {
+        "kind": "member",
+        "id": 120421,
+        "name": "fractalrl",
+        "slug": null
+      },
+      "bannerUrl": "https://cdn.modifyapp.com/mods/rocket-league/100007/media/99d5f2f80dc872c912b7eb035b132d19.jpg",
+      "downloadCount": 12944,
+      "ratingAverage": 5.0,
+      "ratingCount": 1,
+      "attributes": {
+        "gitLabProjectId": 1356
+      },
+      "updatedAt": "2025-09-21T22:46:21Z"
+    },
+    {
+      "id": 100099,
+      "publicId": "z4dfqh7w",
+      "slug": "pinch-map",
+      "name": "Pinch-Map",
+      "summary": "Just a map to train your pinches' accuracy, You're gonna overshoot both easy and hard shots, there are 22 levels, 11 on the left side and 11 on the right one.\r\n\r\nI would say it's about diamond level but sometimes you just need luck so anyone can play it. \r\nThis map uses multiple cameras but if they bother you or you just want to make it a dribble map, you can disable them with a button that says: Air dribble, placed in the first level. \r\n\r\nSettings: Training mode, if you use Bakkesmod you mig...",
+      "game": "rocket-league",
+      "contentType": "map",
+      "contentTypeSegment": "maps",
+      "payloadKind": "file",
+      "owner": {
+        "kind": "member",
+        "id": 120432,
+        "name": "CountryMo",
+        "slug": null
+      },
+      "bannerUrl": "https://cdn.modifyapp.com/mods/rocket-league/100099/media/d8f53fb2c4e4014d5e45cbcb67e6b814.jpg",
+      "downloadCount": 1186,
+      "ratingAverage": null,
+      "ratingCount": 0,
+      "attributes": {
+        "gitLabProjectId": 192
+      },
+      "updatedAt": "2022-07-02T05:24:36Z"
+    }
+  ],
+  "page": 1,
+  "pageSize": 2,
+  "total": 2
+}

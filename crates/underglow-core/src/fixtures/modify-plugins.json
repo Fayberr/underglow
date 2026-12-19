@@ -1,0 +1,59 @@
+{
+  "page": 1,
+  "pageSize": 2,
+  "total": 2,
+  "items": [
+    {
+      "id": 187,
+      "publicId": "d9q7u7cy",
+      "slug": "map-loader",
+      "name": "Map Loader",
+      "summary": "A plugin for mapmakers to reload custom maps automatically",
+      "game": "rocket-league",
+      "contentType": "plugin",
+      "contentTypeSegment": "plugins",
+      "payloadKind": "file",
+      "owner": {
+        "kind": "member",
+        "id": 4154,
+        "name": "thanrek",
+        "slug": null
+      },
+      "bannerUrl": "https://cdn.modifyapp.com/mods/rocket-league/187/media/1d8dd49d5c2b0b277f856971eeb9ebe5.png",
+      "downloadCount": 44531,
+      "ratingAverage": null,
+      "ratingCount": 0,
+      "attributes": {
+        "legacyPluginType": 2,
+        "isBakkesModDefault": 0
+      },
+      "updatedAt": "2021-02-08T21:21:31Z"
+    },
+    {
+      "id": 26,
+      "publicId": "qtkcg8wk",
+      "slug": "rocket-plugin",
+      "name": "Rocket Plugin",
+      "summary": "A Bakkesmod plugin for joining, hosting and manipulating local games.",
+      "game": "rocket-league",
+      "contentType": "plugin",
+      "contentTypeSegment": "plugins",
+      "payloadKind": "file",
+      "owner": {
+        "kind": "member",
+        "id": 7,
+        "name": "Stanbroek",
+        "slug": null
+      },
+      "bannerUrl": "https://cdn.modifyapp.com/mods/rocket-league/26/media/221c51be9f3672a4f7f0f7360d8ca588.jpeg",
+      "downloadCount": 1840438,
+      "ratingAverage": 4.8,
+      "ratingCount": 5,
+      "attributes": {
+        "legacyPluginType": 1,
+        "isBakkesModDefault": 0
+      },
+      "updatedAt": "2025-10-05T22:58:01Z"
+    }
+  ]
+}
