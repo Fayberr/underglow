@@ -1,5 +1,18 @@
 # Underglow social promo
 
+## Crimson Nebula cut
+
+One aerial sets up the custom sky, pauses for the selection in Underglow and resumes from the next gameplay frame through the goal. The arena sound follows the same play across the pause.
+
+```sh
+npm ci
+python3 -B tools/promo/nebula.py --source release/promo/source-v3
+```
+
+The renderer needs Python with NumPy and Pillow, and FFmpeg with libx264 and AAC. The source folder contains `nebula.mp4` (Fabian's Medal capture) and `sky-editor.mp4` (the 1032 × 670 browser capture of the Underglow Sky panel with Underglow's Crimson Nebula preset art). Both stay in the local, gitignored release directory.
+
+The command writes `Underglow-v3-tiktok-9x16.mp4` and `Underglow-v3-x-16x9.mp4` in `release/promo/`. Use `--previews --out <directory>` to inspect the cut at key frames.
+
 ## Footage-led recut
 
 The 18.2-second recut opens with a Rocket League aerial and ends on an aurora goal. It shows item swaps, boost meter previews, ball looks and custom skies, then gives the Windows download URL.
