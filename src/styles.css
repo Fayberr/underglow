@@ -542,6 +542,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; line-height
 .chip:hover { color: var(--text); border-color: var(--line); }
 .chip[aria-pressed="true"] { color: var(--text); background: var(--raised-2); border-color: #3a3a42; }
 .chip-dot { width: 20px; height: 20px; border-radius: 50%; }
+.boost-saved-presets { margin-top: 18px; }
 .boost-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; margin-top: 26px; max-width: 860px; }
 .toggle-text { display: flex; flex-direction: column; gap: 2px; }
 .toggle-text b { font-weight: 600; font-size: 13px; }

@@ -2,6 +2,7 @@
 //! text code (swaps, boost meter, map and plugin choices; images and sounds do not fit in a code).
 
 use crate::assets;
+use crate::rl_swapper::studio_builders::HudStudioConfig;
 use crate::setup::Setup;
 use crate::sounds::{self, SoundChange};
 use crate::util::{now_secs, read_json, safe_name, safe_relative, write_json};
@@ -14,6 +15,23 @@ use std::path::{Path, PathBuf};
 const CODE_PREFIX: &str = "UG1-";
 const MAX_CODE_JSON: usize = 256 * 1024;
 const MAX_PRESET_ENTRY: u64 = 64 * 1024 * 1024;
+
+pub fn add_boost_preset(saved: &mut Vec<HudStudioConfig>, mut preset: HudStudioConfig) -> Result<(), String> {
+    let name = preset.preset_name.trim();
+    if name.is_empty() || name.encode_utf16().count() > 48 || name.chars().any(char::is_control) {
+        return Err("Enter a preset name of 1 to 48 characters".into());
+    }
+    let key = name.to_lowercase();
+    if key == "custom"
+        || HudStudioConfig::PRESETS.iter().any(|built_in| built_in.to_lowercase() == key)
+        || saved.iter().any(|p| p.preset_name.to_lowercase() == key)
+    {
+        return Err("That name is already in use. Choose another preset name.".into());
+    }
+    preset.preset_name = name.to_owned();
+    saved.push(preset);
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -262,6 +280,36 @@ pub fn import_file(src: &Path) -> Result<Preset, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boost_presets_keep_a_named_snapshot_of_the_whole_look() {
+        let mut saved = Vec::new();
+        let mut draft = HudStudioConfig::preset("Glacier Frost");
+        draft.preset_name = "  Red and green  ".into();
+        draft.boost.start_rgb = [255, 0, 55];
+        draft.boost.end_rgb = [121, 253, 13];
+        draft.boost.top_rgb = Some([68, 255, 0]);
+        draft.boost.ring_rgb = [255, 255, 255];
+        draft.boost.disc_rgb = [15, 8, 11];
+        draft.boost.disc_opacity = 0.0;
+        draft.boost.stripes = true;
+        draft.boost.shadow = false;
+        let expected = serde_json::to_value(&draft.boost).unwrap();
+        add_boost_preset(&mut saved, draft).unwrap();
+
+        let mut draft = HudStudioConfig::preset("Glacier Frost");
+        draft.preset_name = "Other meter".into();
+        add_boost_preset(&mut saved, draft.clone()).unwrap();
+        for name in ["red and green", "glacier frost", "custom", " "] {
+            draft.preset_name = name.into();
+            assert!(add_boost_preset(&mut saved, draft.clone()).is_err(), "accepted {name:?}");
+        }
+
+        let restored: Vec<HudStudioConfig> = serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(restored.len(), 2);
+        assert_eq!(restored[0].preset_name, "Red and green");
+        assert_eq!(serde_json::to_value(&restored[0].boost).unwrap(), expected);
+    }
     use crate::setup::{DecalOp, MapOp, SwapOp};
 
     fn sample() -> Setup {

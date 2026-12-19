@@ -98,7 +98,7 @@ export interface BoostLook {
   stripes: boolean;
   shadow: boolean;
   snow: boolean;
-  /** Color of the full boost part (boost 81 to 100). null = the game's team color. */
+  /** Color of the full boost part (boost 81 to 100). Older looks fall back to Fill end. */
   top_rgb: [number, number, number] | null;
 }
 
@@ -418,6 +418,9 @@ export const api = {
   closeGame: () => call<void>("close_game"),
   updateCheck: () => call<UpdateFound | null>("update_check"),
   boostPreview: (look: BoostLook, amount: number) => call<ArrayBuffer>("boost_preview", { look, amount }),
+  boostPresets: () => call<HudConfig[]>("boost_presets_list"),
+  boostPresetSave: (preset: HudConfig) => call<HudConfig[]>("boost_preset_save", { preset }),
+  boostPresetDelete: (name: string) => call<HudConfig[]>("boost_preset_delete", { name }),
   updateInstall: () => call<void>("update_install"),
   findInstalls: () => call<Install[]>("find_installs"),
   setInstall: (path: string) => call<Install>("set_install", { path }),

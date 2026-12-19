@@ -1,5 +1,5 @@
 // Stand-in data for design previews in a normal browser. Never used inside the app.
-import type { AppStateDto, Item, Peak, Settings, Setup } from "./api";
+import type { AppStateDto, BoostLook, HudConfig, Item, Peak, Rgb, Settings, Setup } from "./api";
 
 const names: Record<string, string[]> = {
   Body: ["Octane", "Fennec", "Dominus", "Breakout", "Backfire", "Takumi", "Merc", "Venom", "Batmobile", "Endo", "Nimbus", "Werewolf"],
@@ -91,6 +91,16 @@ const state = (): AppStateDto => ({
 });
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const boostPresetKey = "underglow.preview.boostPresets";
+const readBoostPresets = (): HudConfig[] => JSON.parse(localStorage.getItem(boostPresetKey) ?? "[]");
+const boostPalettes: [string, Rgb, Rgb, Rgb, Rgb, Partial<BoostLook>?][] = [
+  ["Cyber Mint", [40, 230, 170], [150, 255, 220], [30, 120, 100], [6, 14, 12]],
+  ["OLED Stealth", [120, 120, 128], [240, 240, 245], [60, 60, 66], [0, 0, 0]],
+  ["Solar Gold", [255, 150, 40], [255, 225, 90], [160, 110, 30], [20, 14, 6]],
+  ["Crimson Pulse", [200, 20, 50], [255, 90, 110], [120, 20, 40], [16, 4, 6]],
+  ["Glacier Frost", [56, 189, 248], [224, 242, 254], [240, 249, 255], [8, 15, 26], { stripes: false, snow: true }],
+  ["Violet Synth", [139, 92, 246], [236, 72, 153], [245, 208, 254], [12, 8, 20], { disc_opacity: 0.88 }],
+];
 
 export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   await wait(120);
@@ -141,14 +151,9 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
           ["Grey", "#8A8A8A"], ["Gold", "#D4AF37"],
         ].map(([name, hex]) => ({ name, hex })),
         finishes: ["Glossy", "Matte", "Metallic", "Pearlescent", "Anodized", "Toon"].map((l) => ({ id: l.toLowerCase(), label: l })),
-        hudPresets: [
-          ["Cyber Mint", [40, 230, 170], [150, 255, 220], [30, 120, 100], [6, 14, 12]],
-          ["OLED Stealth", [120, 120, 128], [240, 240, 245], [60, 60, 66], [0, 0, 0]],
-          ["Solar Gold", [255, 150, 40], [255, 225, 90], [160, 110, 30], [20, 14, 6]],
-          ["Crimson Pulse", [200, 20, 50], [255, 90, 110], [120, 20, 40], [16, 4, 6]],
-        ].map(([n, a, b, c, d]) => ({
-          preset_name: n as string,
-          boost: { start_rgb: a, end_rgb: b, ring_rgb: c, disc_rgb: d, disc_opacity: 0.85, stripes: true, shadow: true, snow: false, top_rgb: b },
+        hudPresets: boostPalettes.map(([name, start, end, ring, disc, details]) => ({
+          preset_name: name,
+          boost: { start_rgb: start, end_rgb: end, ring_rgb: ring, disc_rgb: disc, disc_opacity: 0.85, stripes: true, shadow: true, snow: false, top_rgb: end, ...details },
         })),
         ballLooks: ["High-Contrast Pro", "OLED Stealth", "Cyber Mint", "Solar Gold"],
         skyLooks: ["Deep Space Starfield", "Aurora Borealis", "Neon Synth Sunset", "Crimson Nebula", "OLED Pitch Black"],
@@ -161,6 +166,28 @@ export async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>)
     case "sky_look_image":
     case "import_image":
       return r("preview-image");
+    case "boost_presets_list":
+      return r(readBoostPresets());
+    case "boost_preset_save": {
+      const preset = args?.preset as HudConfig;
+      const name = preset.preset_name.trim();
+      const key = name.toLowerCase();
+      const saved = readBoostPresets();
+      if (!name || name.length > 48 || /[\u0000-\u001f\u007f-\u009f]/.test(name)) {
+        throw new Error("Enter a preset name of 1 to 48 characters");
+      }
+      if (key === "custom" || boostPalettes.some(([p]) => p.toLowerCase() === key) || saved.some((p) => p.preset_name.toLowerCase() === key)) {
+        throw new Error("That name is already in use. Choose another preset name.");
+      }
+      saved.push({ ...preset, preset_name: name });
+      localStorage.setItem(boostPresetKey, JSON.stringify(saved));
+      return r(saved);
+    }
+    case "boost_preset_delete": {
+      const saved = readBoostPresets().filter((p) => p.preset_name !== args?.name);
+      localStorage.setItem(boostPresetKey, JSON.stringify(saved));
+      return r(saved);
+    }
     case "presets_list":
       return r([
         { id: "a", name: "Night shift", updated: Date.now() / 1000 - 3600, swaps: 4, decals: 1, hasBall: true, hasHud: true, pictures: 1, skies: 1, hasLoading: false, sounds: 2, map: null, plugins: 3, acPacks: 1, cover: null },

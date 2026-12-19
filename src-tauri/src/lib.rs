@@ -111,6 +111,7 @@ struct Persisted {
     setup: Setup,
     settings: Settings,
     active_preset: Option<String>,
+    boost_presets: Vec<HudStudioConfig>,
     /// Set while Underglow waits for the game to close so it can restore.
     after_game: Option<AfterGame>,
 }
@@ -914,6 +915,38 @@ async fn ac_export_decal(app: AppHandle, decal_id: i64, pack_name: String) -> Re
 // ── Presets ─────────────────────────────────────────────────────────────────
 
 #[tauri::command]
+fn boost_presets_list(state: tauri::State<'_, AppState>) -> Result<Vec<HudStudioConfig>, String> {
+    let data = state.data.lock().map_err(|e| e.to_string())?;
+    Ok(data.boost_presets.clone())
+}
+
+fn edit_boost_presets(
+    state: &AppState,
+    edit: impl FnOnce(&mut Vec<HudStudioConfig>) -> Result<(), String>,
+) -> Result<Vec<HudStudioConfig>, String> {
+    let mut data = state.data.lock().map_err(|e| e.to_string())?;
+    let mut next = data.clone();
+    edit(&mut next.boost_presets)?;
+    util::write_json(&paths::state_file(), &next)?;
+    let saved = next.boost_presets.clone();
+    *data = next;
+    Ok(saved)
+}
+
+#[tauri::command]
+fn boost_preset_save(state: tauri::State<'_, AppState>, preset: HudStudioConfig) -> Result<Vec<HudStudioConfig>, String> {
+    edit_boost_presets(&state, |saved| presets::add_boost_preset(saved, preset))
+}
+
+#[tauri::command]
+fn boost_preset_delete(state: tauri::State<'_, AppState>, name: String) -> Result<Vec<HudStudioConfig>, String> {
+    edit_boost_presets(&state, |saved| {
+        saved.retain(|p| p.preset_name != name);
+        Ok(())
+    })
+}
+
+#[tauri::command]
 async fn presets_list(app: AppHandle) -> Result<Vec<presets::PresetSummary>, String> {
     blocking(app, |_, _| Ok(presets::list().iter().map(|p| p.summary()).collect())).await
 }
@@ -1116,6 +1149,9 @@ pub fn run() {
             ac_set_enabled,
             ac_delete,
             ac_export_decal,
+            boost_presets_list,
+            boost_preset_save,
+            boost_preset_delete,
             presets_list,
             preset_save,
             preset_use,

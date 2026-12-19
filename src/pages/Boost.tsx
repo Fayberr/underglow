@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { BookmarkPlus, Trash2 } from "lucide-react";
 import { api, inTauri, type BoostLook, type HudConfig } from "../api";
 import { Toggle } from "../components/ui";
 import { hexRgb, rgbHex } from "../lib";
@@ -31,13 +31,43 @@ const COLORS: { key: keyof Pick<BoostLook, "start_rgb" | "end_rgb" | "top_rgb" |
 /** Setups saved before the full boost color existed have none: it was the same as Fill end. */
 const withTop = (c: HudConfig): HudConfig => (c.boost.top_rgb ? c : { ...c, boost: { ...c.boost, top_rgb: c.boost.end_rgb } });
 
+function PresetChips({ presets, selected, onSelect }: { presets: HudConfig[]; selected: string; onSelect: (preset: HudConfig) => void }) {
+  return (
+    <div className="chips">
+      {presets.map((p) => (
+        <button key={p.preset_name} className="chip" aria-pressed={selected === p.preset_name} onClick={() => onSelect(withTop(p))}>
+          <span className="chip-dot" style={{ background: `linear-gradient(135deg, ${rgbHex(p.boost.start_rgb)}, ${rgbHex(p.boost.end_rgb)})` }} aria-hidden />
+          {p.preset_name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function BoostPage() {
-  const { setup, updateSetup, editor, toast, setGlow, playButtons } = useApp();
+  const { setup, updateSetup, editor, toast, confirm, setGlow, playButtons } = useApp();
   const current = setup.hud ? withTop(setup.hud) : null;
   const [cfg, setCfg] = useState<HudConfig>(withTop(current ?? editor?.hudPresets[0] ?? DEFAULT));
   const [amount, setAmount] = useState(72);
+  const [saved, setSaved] = useState<HudConfig[] | null>(null);
+  const [presetName, setPresetName] = useState<string | null>(null);
+  const [savingPreset, setSavingPreset] = useState(false);
   const b = cfg.boost;
   const changed = JSON.stringify(cfg) !== JSON.stringify(current);
+  const selectedSaved = saved?.find((p) => p.preset_name === cfg.preset_name);
+
+  useEffect(() => {
+    let active = true;
+    api.boostPresets().then(
+      (presets) => { if (active) setSaved(presets); },
+      (error: Error) => {
+        if (!active) return;
+        setSaved([]);
+        toast("bad", "Could not read boost presets", error.message);
+      },
+    );
+    return () => { active = false; };
+  }, [toast]);
 
   useEffect(() => {
     setGlow(rgbHex(b.end_rgb));
@@ -45,6 +75,33 @@ export function BoostPage() {
   useEffect(() => () => setGlow(null), [setGlow]);
 
   const set = (patch: Partial<BoostLook>) => setCfg((c) => ({ preset_name: "Custom", boost: { ...c.boost, ...patch } }));
+
+  async function savePreset(name: string) {
+    setSavingPreset(true);
+    try {
+      setSaved(await api.boostPresetSave({ ...cfg, preset_name: name }));
+      setPresetName(null);
+      toast("ok", `Saved ${name} to boost presets`);
+    } catch (e) {
+      toast("bad", "Could not save boost preset", (e as Error).message);
+    } finally {
+      setSavingPreset(false);
+    }
+  }
+
+  async function deletePreset(name: string) {
+    const ok = await confirm({ title: `Delete ${name}?`, body: null, confirm: "Delete preset", danger: true });
+    if (!ok) return;
+    setSavingPreset(true);
+    try {
+      setSaved(await api.boostPresetDelete(name));
+      toast("ok", `Deleted ${name} from boost presets`);
+    } catch (e) {
+      toast("bad", "Could not delete boost preset", (e as Error).message);
+    } finally {
+      setSavingPreset(false);
+    }
+  }
 
   return (
     <div className="page">
@@ -58,15 +115,14 @@ export function BoostPage() {
         <div className="scroll">
           <div className="section">
             <h2 className="section-title">Presets</h2>
-            <div className="chips">
-              {(editor?.hudPresets.length ? editor.hudPresets : [DEFAULT]).map((p) => (
-                <button key={p.preset_name} className="chip" aria-pressed={cfg.preset_name === p.preset_name} onClick={() => setCfg(withTop(p))}>
-                  <span className="chip-dot" style={{ background: `linear-gradient(135deg, ${rgbHex(p.boost.start_rgb)}, ${rgbHex(p.boost.end_rgb)})` }} aria-hidden />
-                  {p.preset_name}
-                </button>
-              ))}
-            </div>
+            <PresetChips presets={editor?.hudPresets.length ? editor.hudPresets : [DEFAULT]} selected={cfg.preset_name} onSelect={setCfg} />
           </div>
+          {!!saved?.length && (
+            <div className="section boost-saved-presets">
+              <h2 className="section-title">Saved presets</h2>
+              <PresetChips presets={saved} selected={cfg.preset_name} onSelect={setCfg} />
+            </div>
+          )}
           <div className="boost-form">
             <div className="section">
               <h2 className="section-title">Colors</h2>
@@ -115,23 +171,47 @@ export function BoostPage() {
         </label>
         <div className="section" style={{ gap: 6 }}>
           <h2 className="item-name">{cfg.preset_name}</h2>
-          <span className="small">{current ? (changed ? "Changed, not saved to your setup" : "In your setup") : "Not in your setup yet"}</span>
+          <span className="small">{changed ? "Preview" : "In your setup"}</span>
         </div>
-        <div className="row">
-          <button
-            className="btn primary grow"
-            disabled={!changed}
-            onClick={() => {
-              updateSetup((s) => ({ ...s, hud: cfg }));
-              toast("ok", current ? "Boost meter updated" : "Boost meter added", `You will see it after ${playButtons}.`);
-            }}
-          >
-            {current ? "Update boost meter" : "Add to setup"}
-          </button>
-          {current && (
-            <button className="btn icon danger" aria-label="Remove boost meter" title="Remove boost meter" onClick={() => updateSetup((s) => ({ ...s, hud: null }))}>
-              <Trash2 size={15} />
+        <div className="stack">
+          <div className="row">
+            <button
+              className="btn primary grow"
+              disabled={!changed}
+              onClick={() => {
+                updateSetup((s) => ({ ...s, hud: cfg }));
+                toast("ok", current ? "Boost meter updated" : "Boost meter added", `You will see it after ${playButtons}.`);
+              }}
+            >
+              {current ? "Update boost meter" : "Add to setup"}
             </button>
+            {current && (
+              <button className="btn icon danger" aria-label="Remove boost meter" title="Remove boost meter" onClick={() => updateSetup((s) => ({ ...s, hud: null }))}>
+                <Trash2 size={15} />
+              </button>
+            )}
+          </div>
+          {presetName === null ? (
+            <div className="row">
+              <button className="btn grow" disabled={saved === null || savingPreset} onClick={() => setPresetName("")}>
+                <BookmarkPlus size={15} /> Save as preset
+              </button>
+              {selectedSaved && (
+                <button className="btn ghost danger" disabled={savingPreset} aria-label={`Delete preset ${selectedSaved.preset_name}`} onClick={() => void deletePreset(selectedSaved.preset_name)}>
+                  Delete preset
+                </button>
+              )}
+            </div>
+          ) : (
+            <form className="row" onSubmit={(e) => {
+              e.preventDefault();
+              const name = presetName.trim();
+              if (!savingPreset && name) void savePreset(name);
+            }}>
+              <input className="input grow" aria-label="Preset name" placeholder="Preset name" value={presetName} onChange={(e) => setPresetName(e.target.value)} maxLength={48} disabled={savingPreset} autoFocus />
+              <button className="btn" type="button" disabled={savingPreset} onClick={() => setPresetName(null)}>Cancel</button>
+              <button className="btn primary" type="submit" disabled={savingPreset || !presetName.trim()}>Save</button>
+            </form>
           )}
         </div>
       </aside>
