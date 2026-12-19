@@ -5,7 +5,7 @@ import {
   Power, Volleyball, Volume2, X, XCircle, Info, LoaderCircle, Sparkles
 } from "lucide-react";
 import { api, EPIC_MUST_CLOSE, inTauri, listen, type PlayOutcome } from "../api";
-import { setupSummary, gameChangeCount, plural } from "../lib";
+import { setupSummary, gameChangeCount, hasStadiumColors, plural } from "../lib";
 import { useApp, type Page } from "../store";
 
 export function Titlebar() {
@@ -57,8 +57,9 @@ export function Rail() {
     items: setup.swaps.length,
     decals: setup.decals.length,
     pictures: setup.pictures.length,
-    skies: setup.skies.length,
+    skies: (setup.skies.length ? 1 : 0) + (hasStadiumColors(setup) ? 1 : 0),
     sounds: setup.sounds.length,
+    packs: setup.customCars?.length ?? 0,
   };
   return (
     <nav className="rail glass" aria-label="Sections">

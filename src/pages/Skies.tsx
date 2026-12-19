@@ -347,7 +347,7 @@ function StadiumTabView({ tabs }: { tabs: ReactNode }) {
               <div className="stadium-channels">
                 <ChannelRow
                   label="Blue side"
-                  detail="Team1_ColorLookup trim lights, hex glass, hotspots & banners"
+                  detail="Blue-side trim lights, wall glass, hotspots, and banners"
                   value={draft.blueTeam ?? null}
                   fallback={STOCK_BLUE}
                   available={selectedStatus ? selectedStatus.channels.team1 : true}
@@ -355,7 +355,7 @@ function StadiumTabView({ tabs }: { tabs: ReactNode }) {
                 />
                 <ChannelRow
                   label="Orange side"
-                  detail="Team2_ColorLookup trim lights, hex glass, hotspots & banners"
+                  detail="Orange-side trim lights, wall glass, hotspots, and banners"
                   value={draft.orangeTeam ?? null}
                   fallback={STOCK_ORANGE}
                   available={selectedStatus ? selectedStatus.channels.team2 : true}
@@ -363,7 +363,7 @@ function StadiumTabView({ tabs }: { tabs: ReactNode }) {
                 />
                 <ChannelRow
                   label="Turf tint"
-                  detail="Grass MIC LightColor preserving day/night exposure"
+                  detail="Field grass tint while keeping day and night brightness balanced"
                   value={draft.turfTint ?? null}
                   fallback={STOCK_TURF}
                   available={selectedStatus ? selectedStatus.channels.turf : true}
@@ -371,7 +371,7 @@ function StadiumTabView({ tabs }: { tabs: ReactNode }) {
                 />
                 <ChannelRow
                   label="Lighting & fog"
-                  detail="Blends LightComponent & HeightFog colours (keeps Sky brightness)"
+                  detail="Arena floodlights and stadium haze (keeps your custom sky brightness)"
                   value={draft.lightingTint ?? null}
                   fallback={STOCK_LIGHTING}
                   available={selectedStatus ? selectedStatus.channels.lighting : true}
@@ -397,7 +397,7 @@ function StadiumTabView({ tabs }: { tabs: ReactNode }) {
                 </ChannelRow>
                 <ChannelRow
                   label="Boost pads"
-                  detail="BoostPad_Color & scroll glow across standard arenas"
+                  detail="Glowing boost pads on the field across standard arenas"
                   value={draft.boostPads ?? null}
                   fallback={STOCK_BOOST}
                   available={selectedStatus ? selectedStatus.channels.boostPads : true}
@@ -405,8 +405,7 @@ function StadiumTabView({ tabs }: { tabs: ReactNode }) {
                 />
               </div>
               <p className="small" style={{ margin: 0 }}>
-                Materials driven solely by the game&apos;s runtime <code>TeamColor_WorldSpace</code> uniform keep match team colours.{" "}
-                <code>Labs_Underpass_P.upk</code> is always excluded so Workshop maps never conflict.
+                Surfaces controlled solely by live match team colours stay synced to the match. Underpass is left untouched so Workshop maps never conflict.
               </p>
             </section>
           </div>

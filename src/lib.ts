@@ -82,12 +82,13 @@ export function plural(n: number, one: string, many = `${one}s`) {
 export function setupSummary(s: Setup): string {
   const parts: string[] = [];
   if (s.swaps.length) parts.push(plural(s.swaps.length, "swap"));
+  if (s.customCars?.length) parts.push(plural(s.customCars.length, "custom car"));
   if (s.decals.length) parts.push(plural(s.decals.length, "decal"));
   if (s.ball) parts.push("ball");
-  if (s.hud) parts.push("boost meter");
+  if (s.customBoost || s.hud) parts.push("boost meter");
   if (s.pictures.length) parts.push(plural(s.pictures.length, "picture"));
   if (s.skies.length) parts.push("sky");
-  if (s.stadium && (s.stadium.blueTeam || s.stadium.orangeTeam || s.stadium.turfTint || s.stadium.lightingTint || s.stadium.boostPads)) parts.push("stadium colours");
+  if (hasStadiumColors(s)) parts.push("stadium colours");
   if (s.loading) parts.push("loading screen");
   if (s.sounds.length) parts.push(plural(s.sounds.length, "sound"));
   if (s.map) parts.push("map");
@@ -101,7 +102,19 @@ export const hasStadiumColors = (s: Setup) =>
   !!(s.stadium && (s.stadium.blueTeam || s.stadium.orangeTeam || s.stadium.turfTint || s.stadium.lightingTint || s.stadium.boostPads));
 
 export const gameChangeCount = (s: Setup) =>
-  s.swaps.length + s.decals.length + s.pictures.length + (s.skies.length ? 1 : 0) + (hasStadiumColors(s) ? 1 : 0) + s.sounds.length + (s.ball ? 1 : 0) + (s.hud ? 1 : 0) + (s.loading ? 1 : 0) + (s.map ? 1 : 0) + (s.hideDemolitions ? 1 : 0) + (s.flipResetColor ? 1 : 0);
+  s.swaps.length +
+  (s.customCars?.length ?? 0) +
+  s.decals.length +
+  s.pictures.length +
+  (s.skies.length ? 1 : 0) +
+  (hasStadiumColors(s) ? 1 : 0) +
+  s.sounds.length +
+  (s.ball ? 1 : 0) +
+  (s.hud || s.customBoost ? 1 : 0) +
+  (s.loading ? 1 : 0) +
+  (s.map ? 1 : 0) +
+  (s.hideDemolitions ? 1 : 0) +
+  (s.flipResetColor ? 1 : 0);
 
 /** One entry per thing whose sound can change. */
 export const soundKey = ({ target }: { target: SoundTarget }) => (target.kind === "item" ? `i${target.itemId}` : `b${target.file}`);

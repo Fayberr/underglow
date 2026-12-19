@@ -11,9 +11,10 @@ const PRESET_FILTER = { name: "Underglow preset", extensions: ["ugpreset"] };
 function describe(p: PresetSummary): string {
   const parts: string[] = [];
   if (p.swaps) parts.push(plural(p.swaps, "swap"));
+  if (p.customCars) parts.push(plural(p.customCars, "custom car"));
   if (p.decals) parts.push(plural(p.decals, "decal"));
   if (p.hasBall) parts.push("ball");
-  if (p.hasHud) parts.push("boost meter");
+  if (p.hasCustomBoost || p.hasHud) parts.push("boost meter");
   if (p.pictures) parts.push(plural(p.pictures, "picture"));
   if (p.skies) parts.push(plural(p.skies, "sky", "skies"));
   if (p.hasStadium) parts.push("stadium colours");

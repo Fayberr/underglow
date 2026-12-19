@@ -316,7 +316,7 @@ export function PacksPage() {
                         </span>
                         {pendingPreview.cars.map((c) => (
                           <div className="small ac-meta-line" key={c.entry.meshPath}>
-                            <b>{c.entry.name}</b> — <code>{c.entry.meshPath}</code>
+                            <b>{c.entry.name}</b> - <code>{c.entry.meshPath}</code>
                             {c.entry.bodyId != null ? ` (BodyID ${c.entry.bodyId})` : ""}
                             {" · "}
                             {c.upkInfo.materials.length} mat, {c.upkInfo.textures.length} tex, {c.upkInfo.sockets.length} sockets
