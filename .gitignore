@@ -11,3 +11,7 @@ release/
 
 # Game files and runtime markers from the RL Swapper vault: Psyonix assets, never tracked.
 crates/rl-core/RL Swapper/
+
+# Python caches
+__pycache__/
+*.pyc

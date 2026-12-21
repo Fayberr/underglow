@@ -45,7 +45,7 @@ def find_chrome():
 
 
 def fname(key):
-    return hashlib.sha1(key.encode()).hexdigest()[:14] + ".png"
+    return tl.plate_id(key) + ".png"
 
 
 async def settle(page):
@@ -110,21 +110,58 @@ async def shot_once(page, out, clip):
     out.write_bytes(await page.screenshot(clip=clip, type="png"))
 
 
-async def boost_jobs(page, out, index, jobs):
-    from playwright.async_api import Page  # noqa: F401
+METER_JS = """([id, amount]) => {
+  const stage = document.querySelector('.stage');
+  let box = stage.querySelector('.game-meter');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'game-meter';
+    box.setAttribute('role', 'img');
+    box.innerHTML = '<img alt="" draggable="false"><span class="game-meter-num num"></span>';
+    stage.appendChild(box);
+  }
+  const img = box.querySelector('img');
+  img.src = '/__meter/' + id + '.png';
+  box.querySelector('span').textContent = String(amount);
+  return img.decode();
+}"""
 
+
+async def apply_look(page, preset, hue):
+    """Put the editor into exactly the state the app holds: the real preset values, or the sweep colours."""
+    look = tl.look_for(preset, hue)
+    await page.locator(".chip", has_text=preset).first.click()
+    await page.mouse.move(800, 760)
+    await settle(page)
+    colors = [look["start_rgb"], look["end_rgb"], look["top_rgb"], look["ring_rgb"], look["disc_rgb"]]
+    for n, rgb in enumerate(colors):
+        await set_value(page, "input[type=color]", n, tl.hex_of(rgb))
+    await set_value(page, "input[type=range]", 0, round(look["disc_opacity"] * 100))
+    await page.evaluate(
+        """(want) => {
+          const boxes = [...document.querySelectorAll('input[type=checkbox]')].slice(0, 3);
+          want.forEach((w, i) => { if (boxes[i].checked !== w) boxes[i].click(); });
+        }""",
+        [look["stripes"], look["shadow"], look["snow"]],
+    )
+    await settle(page)
+
+
+async def boost_jobs(page, out, index, jobs):
+    meters = out.parent / "meter"
+
+    async def serve(route):
+        name = route.request.url.split("/__meter/")[1].split("?")[0]
+        await route.fulfill(path=str(meters / name), content_type="image/png")
+
+    await page.route("**/__meter/*.png", serve)
+    await page.add_style_tag(content=".stage svg.boost-stage{display:none!important}")
     await goto_section(page, "Boost")
     await page.mouse.move(800, 760)
     current = None
     for preset, hue, v_list, want_editor in jobs:
         if current != (preset, hue):
-            await page.locator(".chip", has_text=preset).first.click()
-            await page.mouse.move(800, 760)
-            await settle(page)
-            if hue is not None:
-                for n, rgb in enumerate(tl.hue_colors(hue)):
-                    await set_value(page, "input[type=color]", n, tl.hex_of(rgb))
-                await settle(page)
+            await apply_look(page, preset, hue)
             current = (preset, hue)
         if want_editor:
             key = f"e|{preset}|{hue}"
@@ -136,7 +173,7 @@ async def boost_jobs(page, out, index, jobs):
             key = f"g|{preset}|{hue}|{v}"
             f = out / fname(key)
             if FORCE or not f.exists():
-                await set_value(page, "input[type=range]", 1, v)
+                await page.evaluate(METER_JS, [tl.plate_id(key), v])
                 await settle(page)
                 await shot(page, f, GAUGE)
             index[key] = f.name

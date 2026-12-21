@@ -25,7 +25,7 @@ def run(cmd):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--steps", default="capture,compose,sound,mux")
+    ap.add_argument("--steps", default="meter,capture,compose,sound,mux")
     ap.add_argument("--url", default="http://127.0.0.1:5199")
     ap.add_argument("--work", default=str(ROOT / "release/tiktok"))
     ap.add_argument("--final", default=str(ROOT / "release/tiktok/Underglow-tiktok-1080x1920.mp4"))
@@ -33,6 +33,9 @@ def main():
     a = ap.parse_args()
     work = Path(a.work)
     steps = a.steps.split(",")
+    if "meter" in steps:
+        run(["cargo", "build", "--release", "--manifest-path", HERE / "boost-render/Cargo.toml"])
+        run([sys.executable, HERE / "meter.py", "--out", work])
     if "capture" in steps:
         run([sys.executable, HERE / "capture.py", "--url", a.url, "--out", work, "--workers", "3"])
     if "compose" in steps:

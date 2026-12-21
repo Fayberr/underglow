@@ -6,6 +6,7 @@ Tempo is 120 BPM: one beat is 0.5 s and one bar is 2 s.
 """
 
 import colorsys
+import hashlib
 import math
 
 W, H = 1080, 1920
@@ -24,15 +25,23 @@ T_WORDS = 6.0
 T_RESTORE = 8.5
 T_END = 11.0
 
-# Boost meter presets that ship in the app's editor, with the brightest colour of each
-# (used for the glow around the video). Names match the chips in the UI exactly.
-ACCENTS = {
-    "Cyber Mint": (70, 240, 190),
-    "Solar Gold": (255, 178, 52),
-    "Crimson Pulse": (255, 62, 96),
-    "Glacier Frost": (96, 204, 252),
-    "Violet Synth": (176, 108, 252),
+# The boost meter looks that ship in the app, copied from `HudStudioConfig::preset` in
+# crates/rl-core/src/studio_builders/hud.rs. start, end, ring, disc, disc opacity, stripes, shadow, snow.
+PRESET_LOOKS = {
+    "Cyber Mint": ((56, 189, 248), (112, 243, 152), (240, 244, 250), (9, 10, 14), 0.88, True, True, False),
+    "Solar Gold": ((245, 158, 11), (253, 224, 71), (254, 240, 138), (14, 11, 8), 0.88, True, True, False),
+    "Crimson Pulse": ((225, 29, 72), (251, 113, 133), (255, 228, 230), (15, 8, 11), 0.90, True, True, False),
+    "Glacier Frost": ((56, 189, 248), (224, 242, 254), (240, 249, 255), (8, 15, 26), 0.85, False, True, True),
+    "Violet Synth": ((139, 92, 246), (236, 72, 153), (245, 208, 254), (12, 8, 20), 0.88, True, True, False),
 }
+
+
+def _mix(a, b, u=0.5):
+    return tuple(int(round(x + (y - x) * u)) for x, y in zip(a, b))
+
+
+# The colour of the light around the video for each preset: halfway between its two fill colours.
+ACCENTS = {n: _mix(v[0], v[1]) for n, v in PRESET_LOOKS.items()}
 
 CYCLE = [(2.0, "Solar Gold"), (2.5, "Crimson Pulse"), (3.0, "Glacier Frost"), (3.5, "Violet Synth")]
 
@@ -50,6 +59,11 @@ RESTORE_CLICK = 10.0
 
 SWEEP_END = 5.6
 SWEEP_FROM, SWEEP_TO = 270.0, 690.0  # degrees, ends on a hot pink at 330
+
+
+def plate_id(key):
+    """A short stable name for a capture key."""
+    return hashlib.sha1(key.encode()).hexdigest()[:14]
 
 
 def clamp01(x):
@@ -89,6 +103,20 @@ def hue_colors(h):
 
 def hex_of(rgb):
     return "#%02x%02x%02x" % tuple(rgb)
+
+
+def look_for(preset, hue):
+    """The BoostLook the app holds for this state, as the Rust engine and the editor both take it."""
+    if hue is None:
+        start, end, ring, disc, op, stripes, shadow, snow = PRESET_LOOKS[preset]
+        top = end
+    else:
+        start, end, top, ring, disc = hue_colors(hue)
+        op, stripes, shadow, snow = 0.88, True, True, False
+    return {
+        "start_rgb": list(start), "end_rgb": list(end), "ring_rgb": list(ring), "disc_rgb": list(disc),
+        "disc_opacity": op, "stripes": stripes, "shadow": shadow, "snow": snow, "top_rgb": list(top),
+    }
 
 
 def boost_state(t):
