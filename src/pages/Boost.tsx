@@ -553,78 +553,119 @@ function GameMeter({ look, amount }: { look: BoostLook; amount: number }) {
   );
 }
 
+/**
+ * The meter drawn without game files (browser preview, or a game folder that was not found). It follows the layout of the
+ * in-game meter, measured from the game's own pictures: a ring of bars that starts at the bottom and runs clockwise to the
+ * upper right, bars that grow outward as the boost fills (the top bars above 80 are the biggest), a thin outline on the inner
+ * edge with ticks at 50, 80 and 100, and the number in the middle of the disc.
+ */
+const METER = { centre: 110, inner: 69, outerLow: 74, outerHigh: 97, start: 90, sweep: 225, bars: 48, topAt: 0.8 };
+
+function meterPoint(deg: number, r: number): [number, number] {
+  const a = (deg * Math.PI) / 180;
+  return [METER.centre + r * Math.cos(a), METER.centre + r * Math.sin(a)];
+}
+
+/** The outer edge of the bars at a point `p` (0 to 1) along the ring. */
+function meterOuter(p: number) {
+  return METER.outerLow + ((METER.outerHigh - METER.outerLow) * Math.min(p, METER.topAt)) / METER.topAt;
+}
+
+function meterMix(a: [number, number, number], b: [number, number, number], u: number) {
+  return rgbHex(a.map((v, i) => Math.round(v + (b[i] - v) * u)) as [number, number, number]);
+}
+
+const MeterNum = (n: number) => n.toFixed(2);
+
 /** A close match of the in-game boost meter, drawn live from the settings. */
 export function BoostMeter({ look, amount }: { look: BoostLook; amount: number }) {
-  const r = 78;
-  const sweep = 270;
-  const start = 135;
-  const c = 2 * Math.PI * r;
-  const arc = (c * sweep) / 360;
-  const filled = (arc * amount) / 100;
-  const mainFilled = Math.min(filled, arc * 0.8);
-  const topFilled = Math.max(0, filled - arc * 0.8);
-  const topColor = look.top_rgb ?? look.end_rgb;
   const id = "bm";
+  const { centre: c, inner, start, sweep, bars, topAt } = METER;
+  const topColor = look.top_rgb ?? look.end_rgb;
+  const ring = rgbHex(look.ring_rgb);
+  const reach = start + (sweep * Math.max(0, Math.min(100, amount))) / 100;
+  const [wx0, wy0] = meterPoint(start, 130);
+  const [wx1, wy1] = meterPoint(reach, 130);
+  const wedge = amount <= 0 ? "M0 0" : `M${c} ${c} L${MeterNum(wx0)} ${MeterNum(wy0)} A130 130 0 ${reach - start > 180 ? 1 : 0} 1 ${MeterNum(wx1)} ${MeterNum(wy1)} Z`;
+  const gap = 0.2;
+  const bar = (i: number) => {
+    const a0 = start + (sweep * (i + gap / 2)) / bars;
+    const a1 = start + (sweep * (i + 1 - gap / 2)) / bars;
+    const ro = meterOuter((i + 0.5) / bars);
+    const [x0, y0] = meterPoint(a0, inner);
+    const [x1, y1] = meterPoint(a0, ro);
+    const [x2, y2] = meterPoint(a1, ro);
+    const [x3, y3] = meterPoint(a1, inner);
+    return `M${MeterNum(x0)} ${MeterNum(y0)}L${MeterNum(x1)} ${MeterNum(y1)}L${MeterNum(x2)} ${MeterNum(y2)}L${MeterNum(x3)} ${MeterNum(y3)}Z`;
+  };
+  const barColor = (i: number) => {
+    const p = (i + 0.5) / bars;
+    return p > topAt ? rgbHex(topColor) : meterMix(look.start_rgb, look.end_rgb, p / topAt);
+  };
+  const arcAt = (r: number) => {
+    const [ax, ay] = meterPoint(start, r);
+    const [bx, by] = meterPoint(start + sweep, r);
+    return `M${MeterNum(ax)} ${MeterNum(ay)}A${r} ${r} 0 1 1 ${MeterNum(bx)} ${MeterNum(by)}`;
+  };
+  // Ticks across the bars at 50, 80 and 100 boost.
+  const ticks = [0.4, topAt, 1].map((p) => {
+    const a = start + sweep * p;
+    const [x0, y0] = meterPoint(a, inner - 2);
+    const [x1, y1] = meterPoint(a, meterOuter(p) + 2);
+    return `M${MeterNum(x0)} ${MeterNum(y0)}L${MeterNum(x1)} ${MeterNum(y1)}`;
+  });
+  const outline = [arcAt(inner - 1), ...ticks].join("");
+  const flakes = Array.from({ length: 46 }, (_, i) => {
+    const ang = i * 137.5 * (Math.PI / 180);
+    const rad = 14 + ((i * 37) % 84);
+    return { x: c + rad * Math.cos(ang), y: c + rad * Math.sin(ang), r: 0.6 + ((i * 13) % 10) / 6, o: 0.35 + ((i * 7) % 6) / 10 };
+  });
+  const allBars = Array.from({ length: bars }, (_, i) => i);
   return (
     <svg viewBox="0 0 220 220" className="boost-stage" role="img" aria-label={`Boost meter at ${amount}`} style={{ position: "relative", zIndex: 1 }}>
       <defs>
-        <linearGradient id={`${id}-fill`} x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0" stopColor={rgbHex(look.start_rgb)} />
-          <stop offset="1" stopColor={rgbHex(look.end_rgb)} />
-        </linearGradient>
-        <pattern id={`${id}-stripes`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="3" height="8" fill="rgba(0,0,0,0.22)" />
+        <radialGradient id={`${id}-disc`} cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor={rgbHex(look.disc_rgb)} stopOpacity={look.disc_opacity} />
+          <stop offset="0.6" stopColor={rgbHex(look.disc_rgb)} stopOpacity={look.disc_opacity} />
+          <stop offset="0.93" stopColor={rgbHex(look.disc_rgb)} stopOpacity="0" />
+        </radialGradient>
+        <pattern id={`${id}-stripes`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-62)">
+          <rect width="2.2" height="6" fill="#fff" fillOpacity="0.2" />
         </pattern>
+        <clipPath id={`${id}-reach`}>
+          <path d={wedge} />
+        </clipPath>
+        <filter id={`${id}-glow`} x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="3.2" />
+        </filter>
         <filter id={`${id}-shadow`} x="-30%" y="-30%" width="160%" height="160%">
-          <feDropShadow dx="0" dy="3" stdDeviation="5" floodColor="#000" floodOpacity="0.75" />
+          <feDropShadow dx="0" dy="3" stdDeviation="4" floodColor="#000" floodOpacity="0.7" />
         </filter>
       </defs>
       <g filter={look.shadow ? `url(#${id}-shadow)` : undefined}>
-        <circle cx="110" cy="110" r="66" fill={rgbHex(look.disc_rgb)} fillOpacity={look.disc_opacity} />
-        <circle cx="110" cy="110" r={r} fill="none" stroke={rgbHex(look.ring_rgb)} strokeOpacity="0.35" strokeWidth="18" strokeDasharray={`${arc} ${c}`} transform={`rotate(${start} 110 110)`} />
-        <circle
-          cx="110"
-          cy="110"
-          r={r}
-          fill="none"
-          stroke={`url(#${id}-fill)`}
-          strokeWidth="14"
-          strokeDasharray={`${mainFilled} ${c}`}
-          transform={`rotate(${start} 110 110)`}
-          style={{ transition: "stroke-dasharray 220ms var(--ease)" }}
-        />
-        <circle
-          cx="110"
-          cy="110"
-          r={r}
-          fill="none"
-          stroke={rgbHex(topColor)}
-          strokeWidth="14"
-          strokeDasharray={`${topFilled} ${c}`}
-          strokeDashoffset={-arc * 0.8}
-          transform={`rotate(${start} 110 110)`}
-          style={{ transition: "stroke-dasharray 220ms var(--ease)" }}
-        />
-        {look.stripes && (
-          <circle cx="110" cy="110" r={r} fill="none" stroke={`url(#${id}-stripes)`} strokeWidth="14" strokeDasharray={`${filled} ${c}`} transform={`rotate(${start} 110 110)`} />
-        )}
-        <circle cx="110" cy="110" r={r + 10} fill="none" stroke={rgbHex(look.ring_rgb)} strokeWidth="1.5" strokeDasharray={`${(2 * Math.PI * (r + 10) * sweep) / 360} 999`} transform={`rotate(${start} 110 110)`} />
-        <text x="110" y="122" textAnchor="middle" fontSize="42" fontWeight="800" fill="#fff" style={{ fontStretch: "125%", fontVariantNumeric: "tabular-nums" }}>
-          {amount}
-        </text>
-        <text x="110" y="146" textAnchor="middle" fontSize="11" fontWeight="650" fill="#fff" fillOpacity="0.7" style={{ fontStretch: "125%" }}>
-          Boost
-        </text>
+        <circle cx={c} cy={c} r="102" fill={`url(#${id}-disc)`} />
+        <path d={outline} fill="none" stroke={ring} strokeOpacity="0.4" strokeWidth="1.3" strokeLinejoin="round" />
+        <g clipPath={`url(#${id}-reach)`}>
+          <g filter={`url(#${id}-glow)`} opacity="0.75">
+            {allBars.map((i) => (
+              <path key={i} d={bar(i)} fill={barColor(i)} />
+            ))}
+          </g>
+          {allBars.map((i) => (
+            <path key={i} d={bar(i)} fill={barColor(i)} fillOpacity="0.92" />
+          ))}
+          {look.stripes && allBars.map((i) => <path key={`s${i}`} d={bar(i)} fill={`url(#${id}-stripes)`} />)}
+          <path d={outline} fill="none" stroke={ring} strokeWidth="1.3" strokeLinejoin="round" />
+        </g>
       </g>
       {look.snow &&
-        [
-          [52, 60], [160, 48], [180, 120], [66, 150], [130, 176], [96, 40], [40, 108], [172, 170],
-        ].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={i % 3 ? 1.8 : 2.6} fill="#fff" fillOpacity="0.85" />)}
+        flakes.map((f, i) => <circle key={i} cx={f.x} cy={f.y} r={f.r} fill="#fff" fillOpacity={f.o} />)}
+      <text x={c} y={c} textAnchor="middle" dominantBaseline="central" fontSize="42" fontWeight="800" fill="#fff" style={{ fontStretch: "125%", fontVariantNumeric: "tabular-nums" }}>
+        {amount}
+      </text>
     </svg>
   );
 }
-
-// ── AlphaConsole boost meter import previews ──
 
 function ImportedBoostThumb({ src }: { src: string | null }) {
   const [failed, setFailed] = useState(false);
